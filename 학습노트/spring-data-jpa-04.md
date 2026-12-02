@@ -172,7 +172,6 @@ List<User> users4 = userRepository.findAll(specs);
 | `toSpec()` | `where(null)`에서 시작해 모두 `and`로 결합 |
 
 - 예제에서는 `keyword`가 빈 문자열이라 이름 조건은 빠지고, 최근 1분 이내 조건만 적용된다. (20명 모두 해당)
-- 참고: 예제의 `users4` 로그는 `users3.size()`를 출력하고 있어, `users4`의 실제 개수와 다를 수 있다.
 
 ## 7. Specification과 JPQL/Criteria
 

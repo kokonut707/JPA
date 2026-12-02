@@ -42,7 +42,7 @@ userOpt.ifPresent(user -> {
 });
 ```
 - `delete(엔티티)` : 엔티티 객체를 넘겨 삭제
-- `deleteById(ID)` : 식별자로 삭제 (노트 보충: 예제 코드에는 `delete`만 선언되어 있고, `deleteById`는 강의에서 소개되는 같은 규칙의 메서드)
+- `deleteById(ID)` : 식별자로 삭제
 ```java
 void deleteById(String email);
 ```
@@ -66,7 +66,7 @@ userRepository.save(user1);
 | 새 엔티티가 아님 | **`em.merge(entity)`** |
 
 ### 문제 – 직접 할당 식별자와 불필요한 SELECT
-- 기본적으로 "새 엔티티" 판단은 **식별자 값이 비어 있는지(`null`)** 로 한다. (노트 보충)
+- 기본적으로 "새 엔티티" 판단은 **식별자 값이 비어 있는지(`null`)** 로 한다.
 - 이 예제의 `User`는 `email`을 **직접 할당**하므로 저장 전에도 식별자가 이미 있다. → "새 엔티티가 아님"으로 판단 → **`merge()`** 호출
 - `merge()`는 DB에 해당 식별자의 행이 있는지 확인하려고 **먼저 SELECT**를 실행한다. (Chapter 3의 merge 설명 참고) 결국 **INSERT 전에 불필요한 SELECT**가 한 번 더 나간다.
 - `IDENTITY` 같은 **자동 생성 식별자**라면 저장 전 식별자가 `null`이라 `persist`로 처리되어 이 문제가 없다. (Chapter 5)
@@ -149,7 +149,7 @@ List<Hotel> findByGradeAndName(Grade grade, String name);
 ```
 - `And`, `Or`로 여러 프로퍼티 조건을 연결, 파라미터는 **이름 순서대로** 전달
 
-### 자주 쓰는 키워드 (노트 보충)
+### 자주 쓰는 키워드
 
 | 키워드 | 메서드 예 | JPQL 조건 |
 |---|---|---|
@@ -183,7 +183,7 @@ userRepository.findById("email2@email.com")        // 식별자 조회
         .ifPresent(user -> userRepository.delete(user));   // 삭제
 ```
 - 서비스 클래스 없이 `CommandLineRunner`에서 리포지터리를 직접 호출한다.
-- 이 경우 `save`, `delete` 같은 **리포지터리 기본 메서드는 자체가 트랜잭션으로 실행**된다. (노트 보충)
+- 이 경우 `save`, `delete` 같은 **리포지터리 기본 메서드는 자체가 트랜잭션으로 실행**된다.
 
 ## 9. 정리
 

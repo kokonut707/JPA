@@ -26,7 +26,7 @@ public class Hotel {
 - `persist()` 전에 **반드시** 값을 지정 (없으면 예외)
 - 이메일, 호텔ID, 주문번호, UUID 등
 
-## 3. 식별 컬럼 (IDENTITY)
+## 3. 식별 컬럼 (IDENTITY) – `Review`
 
 ### DDL
 ```sql
@@ -83,6 +83,17 @@ logger.info("커밋함");
 
 ## 4. 시퀀스 (SEQUENCE) – `ActivityLog` (Oracle)
 
+### 시퀀스·테이블 전략의 공통점 (IDENTITY와의 차이)
+시퀀스와 테이블 전략은 **DB에서 번호를 미리 받아 와서 `id`를 정하고, INSERT는 나중에 flush 때 실행**한다. 번호를 어디서 받아 오느냐만 다르다.
+
+| 전략 | id를 아는 시점 | INSERT 시점 |
+|---|---|---|
+| IDENTITY | INSERT를 실행한 **뒤** (DB가 생성) | `persist()` 즉시 |
+| **시퀀스 / 테이블** | `persist()` 시점에 **번호를 먼저 받아 옴** | flush(커밋) 때 |
+
+- id를 먼저 알 수 있어서 **쓰기 지연이 그대로 동작**하고 JDBC 배치도 가능하다.
+
+
 ### DDL (Oracle, `ddl-oracle.sql`)
 ```sql
 create table crm.activity_log (
@@ -137,15 +148,26 @@ public class ActivityLog {
 - `schema = "crm"` 으로 스키마 지정 (`@Table`, `@SequenceGenerator` 모두)
 
 ### 동작 – `MainSequence`
-- `persist()` 시점에 **시퀀스 다음 값 조회(`select crm.activity_seq.nextval ...`)** 후 id 할당 → 이 때는 INSERT 안 나감
-- INSERT는 **커밋(flush) 시점**까지 지연 (IDENTITY와 차이)
+1. `persist(log)` 호출
+2. JPA가 DB에 **`select crm.activity_seq.nextval ...`** 을 실행해 번호를 받음
+3. 받은 번호를 `id`에 넣고 영속 컨텍스트에 등록 → 이 때는 **INSERT 안 나감**
+4. **커밋(flush) 시점**에 INSERT 실행 (IDENTITY와 차이)
+
 - `persist` 직후 `log.getId()` 로 식별자 확인 가능
+
+### allocationSize – 번호를 한 번에 몇 개 확보할까
+- `allocationSize`는 **시퀀스를 한 번 호출할 때 번호를 몇 개 확보할지**를 정한다.
+  - 예: `allocationSize = 50` → DB 시퀀스는 **한 번만 호출**하고, 그 뒤 50개의 번호는 **메모리에서 하나씩** 사용한다. 다 쓰면 다시 DB를 호출한다.
+  - 호출 횟수가 줄어 성능에 유리하다.
+- 기본값은 **50**
 
 ### ⚠ 주의: allocationSize
 - **`allocationSize`는 DB 시퀀스의 `INCREMENT BY` 값과 같아야 한다.**
 - 예제는 시퀀스 `increment by 1` → `allocationSize = 1`로 일치
 - `allocationSize` 기본값은 **50**이므로, 생략하면서 시퀀스는 1씩 증가하면 ID 오류/중복 발생
-- 값이 크면 DB 호출 횟수가 줄어 성능에 유리 (이 경우 시퀀스도 같은 값으로 생성)
+  - JPA가 "이 호출로 번호 범위를 확보했다"고 계산한 범위와, DB가 다음에 주는 번호가 **겹치기 때문**
+- 값을 크게 쓰려면 시퀀스의 `INCREMENT BY`도 같은 값으로 생성
+- 앱을 재시작하거나 인스턴스가 여러 개이면 번호가 **연속되지 않고 건너뛸 수 있다.** (정상 동작)
 
 ## 5. 테이블 (TABLE) – `AccessLog`
 
@@ -195,9 +217,16 @@ public class AccessLog {
 | `allocationSize` | 한 번에 확보할 개수 (1) |
 
 ### 동작 – `MainTableGenId`
-- `persist()` 시 `id_seq` 테이블을 조회/갱신해서 식별자 확보 → INSERT는 **커밋 시점**
-- 모든 DB에서 사용 가능, 대신 테이블 조회/갱신(락) 때문에 **성능은 시퀀스보다 불리**
+1. `persist(accessLog)` 호출
+2. `id_seq`에서 `entity = 'accesslog'` 행을 읽어 `nextval`을 가져옴 (노트 보충: 일반적으로 그 행이 없으면 Hibernate가 초기값으로 행을 만들어 준다.)
+3. 가져온 만큼 `nextval`을 증가시켜 **UPDATE** (`allocationSize` 단위)
+4. 받은 번호를 `id`에 넣고, INSERT는 **커밋 시점**에 실행
+
+### 특징
+- 모든 DB에서 사용 가능 (시퀀스가 없는 MySQL 포함)
+- 번호를 받을 때마다 **테이블 행을 읽고 갱신(락)** 하므로, 동시 요청이 많으면 경합이 생겨 **성능은 시퀀스보다 불리**
 - `allocationSize`를 키우면 DB 접근 횟수 감소
+- 엔티티마다 `pkColumnValue`만 다르게 주면 **한 테이블로 여러 엔티티의 번호**를 관리할 수 있다.
 - 참고: 예제 `MainTableGenId`에는 `tx.commit()`이 두 번 있는데, 두 번째 호출은 불필요(이미 커밋된 트랜잭션)
 
 ## 6. AUTO

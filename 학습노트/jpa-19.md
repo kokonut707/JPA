@@ -105,7 +105,7 @@ cq.where(p);
 ### 4-2. 타입 안전성
 - `CriteriaQuery<Review>`, `Root<Review>`, `TypedQuery<Review>`처럼 **제네릭으로 타입이 보장**되어 결과 타입 불일치를 컴파일 시점에 잡을 수 있다.
 - 쿼리 조각이 문자열 덩어리가 아니라 **메서드 호출**이므로 문법 오류(키워드 오타 등)가 컴파일 단계에서 드러난다.
-- 참고(노트 보충): 예제의 `root.get("hotelId")`는 **필드명이 문자열**이라 필드명 오타는 **실행 시점**에 오류가 난다. 필드명까지 컴파일 시점에 검증하려면 **메타모델**(`Review_.hotelId`, Hibernate JPA Metamodel Generator)을 사용한다. 예제는 메타모델 없이 문자열을 쓴다.
+- 참고: 예제의 `root.get("hotelId")`는 **필드명이 문자열**이라 필드명 오타는 **실행 시점**에 오류가 난다. 필드명까지 컴파일 시점에 검증하려면 **메타모델**(`Review_.hotelId`, Hibernate JPA Metamodel Generator)을 사용한다. 예제는 메타모델 없이 문자열을 쓴다.
 
 ## 5. 단점과 주의사항
 

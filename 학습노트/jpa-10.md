@@ -28,7 +28,6 @@ create table jpabegin.doc_prop (
 ) engine innodb character set utf8mb4;
 ```
 - PK가 `(doc_id, name)` → 한 문서 안에서 **키(name)는 유일**, Map의 성격과 일치
-- 주의: 레포의 `ddl.sql`에는 `doc` 테이블의 마지막 컬럼(`content varchar(200),`) 뒤에 **쉼표가 남아 있어** 그대로 실행하면 문법 오류가 난다. 위 노트에서는 쉼표를 제거했다.
 
 ## 2. 단순 값 Map 매핑 – `Document`
 

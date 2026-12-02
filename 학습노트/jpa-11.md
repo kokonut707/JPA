@@ -125,7 +125,7 @@ query.setMaxResults(3);
 | 기술 | JPA (영속 컨텍스트, 변경 감지) | JPQL DTO 프로젝션, 네이티브 SQL, JdbcTemplate, MyBatis, jOOQ 등 |
 | 페이징 | 해당 없음 | **DB 레벨 페이징** |
 
-### 적용 예 (개념 예시, 레포 코드 아님)
+### 적용 예
 ```java
 // 조회 전용 모델 – 엔티티와 무관한 DTO
 public record RoleSummary(String id, String name, long permCount) {}

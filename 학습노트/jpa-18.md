@@ -101,7 +101,7 @@ em.createQuery("select r from Review r where r.hotelId = ?1 and r.mark >= ?2", R
   .setParameter(1, "H-001")
   .setParameter(2, 3);
 ```
-- JPQL의 위치 기반 파라미터는 `?` 뒤에 **번호**를 붙인다 (`?1`, `?2`) — 노트 보충 (예제 코드에는 이름 기반만 있음)
+- JPQL의 위치 기반 파라미터는 `?` 뒤에 **번호**를 붙인다 (`?1`, `?2`)
 - 파라미터가 많아지면 **이름 기반**이 읽기 쉽고 실수가 적다.
 
 ## 5. 정렬과 페이징
@@ -128,9 +128,7 @@ query.setMaxResults(4);    // 가져올 최대 개수
 - `id desc` 정렬 후 `setFirstResult(8)` → **앞의 8건을 건너뛰므로 남는 행이 없어 결과가 0건**이다.
 - 앞쪽 데이터를 보려면 예: `setFirstResult(4)`, `setMaxResults(4)` → id 4, 3, 2, 1
 
-## 6. 그 외 기능 (노트 보충)
-
-예제 코드에는 없지만 JPQL에서 자주 쓰는 기능들.
+## 6. 그 외 기능
 
 ### 비교 / 조건 연산자
 

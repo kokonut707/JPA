@@ -1,7 +1,5 @@
 # CQRS (Command Query Responsibility Segregation)
 
-> 명령과 쿼리의 책임 분리. JPA 노트의 jpa-11(N+1과 CQRS), jpa-20(`@Immutable`, `@Subselect`)과 이어지는 내용
-
 ## 1. CQRS란?
 
 **시스템 데이터를 변경하는 기능(Command)과 데이터를 조회하는 기능(Query)의 역할을 명확히 분리**하는 소프트웨어 아키텍처 패턴

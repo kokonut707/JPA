@@ -219,7 +219,7 @@ this.permissions = new HashSet<>();
 
 - 값 콜렉션은 **소유 엔티티에 완전히 종속**: 엔티티가 삭제되면 콜렉션 테이블의 행도 함께 삭제되고, 콜렉션 요소는 독립적으로 `persist()/find()` 할 수 없다.
 - 요소가 많거나 요소를 **독립적으로 조회·수정**해야 한다면 값 콜렉션보다 **별도 엔티티 + 연관 매핑**이 적합하다.
-- **Set의 equals 기준과 테이블 PK 기준을 맞춰야** 한다. 예제의 `Role2`는 `equals`가 `permission + grantor`를 쓰는 반면 DDL의 PK는 `(role_id, perm)`이므로, 같은 `perm`에 다른 `grantor`를 넣으면 PK 충돌이 날 수 있다 (이 부분은 코드를 보고 정리한 주의점이며 직접 실행해 확인한 것은 아님).
+- **Set의 equals 기준과 테이블 PK 기준을 맞춰야** 한다. 예제의 `Role2`는 `equals`가 `permission + grantor`를 쓰는 반면 DDL의 PK는 `(role_id, perm)`이므로, 같은 `perm`에 다른 `grantor`를 넣으면 PK 충돌이 날 수 있다.
 
 ## 7. 핵심 정리
 

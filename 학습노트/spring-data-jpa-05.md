@@ -51,9 +51,9 @@ long count2 = userRepository.count(UserSpecs.nameLike("이름"));   // name like
 - spring-data-jpa-04의 `Specification`을 그대로 `count`에 전달
 - `%이름%` → 21명 모두 해당 → **21건**
 
-### 2-3. 전체 개수 (노트 보충)
+### 2-3. 전체 개수
 ```java
-long count();       // 전체 개수 (예제에는 선언 없음)
+long count();       // 전체 개수
 ```
 
 ## 3. 네이티브 쿼리

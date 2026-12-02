@@ -1,4 +1,4 @@
-# Chapter 20. 실무에서 유용한 매핑 기능 (JPA 기초 시리즈 마무리)
+# Chapter 20. 실무에서 유용한 매핑 기능
 
 | 기능 | 종류 | 용도 |
 |---|---|---|
@@ -255,7 +255,7 @@ private LocalDateTime modified;    // UPDATE 시 현재 시각 자동 갱신
 | `@Subselect` | 쿼리 결과를 엔티티로 (뷰처럼), `@Immutable`과 함께 |
 | `@CreationTimestamp` / `@UpdateTimestamp` | 생성/수정 시각 자동 관리 |
 
-## 9. JPA 기초 시리즈 돌아보기
+## 9. JPA 기초 요약
 
 | 챕터 | 주제 |
 |---|---|
