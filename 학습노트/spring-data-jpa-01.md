@@ -8,7 +8,7 @@
 
 | 항목 | 순수 JPA (Chapter 1~3) | Spring Data JPA |
 |---|---|---|
-| 설정 | `persistence.xml` 작성 | `application.properties` + 자동 설정 |
+| 설정 | `persistence.xml` 작성 | `application.yml` + 자동 설정 |
 | EMF/EM | `Persistence.createEntityManagerFactory()`, `createEntityManager()`, `close()` 직접 관리 | **직접 다루지 않음** |
 | 트랜잭션 | `begin()` / `commit()` / `rollback()` 직접 호출 | `@Transactional` |
 | 데이터 접근 | `em.find()`, `em.persist()` 등 호출 | **리포지터리 인터페이스** 메서드 호출 |
@@ -19,7 +19,7 @@
 | 단계 | 내용 |
 |---|---|
 | 1 | **의존성 추가**: `spring-boot-starter-data-jpa` + DB 드라이버 |
-| 2 | **Spring Boot 설정**: `application.properties`에 데이터소스, DB 유형 설정 |
+| 2 | **Spring Boot 설정**: `application.yml`에 데이터소스, DB 유형 설정 |
 | 3 | **리포지터리 인터페이스 생성**: 엔티티별로 `Repository`를 상속 |
 | 4 | **메서드 규칙 정의**: 정해진 규칙에 따라 데이터 접근 메서드 선언 |
 | 5 | **리포지터리 주입 및 사용**: 서비스에서 주입받아 사용 |
@@ -61,7 +61,7 @@
 > **주의: `javax.persistence` vs `jakarta.persistence`**
 > 이 예제는 **Spring Boot 2.7.0** (Hibernate 5.x)이라서 엔티티가 `javax.persistence.*`를 import한다. Chapter 1~20(Hibernate 6)은 `jakarta.persistence`였다. **Spring Boot 3.x부터는 `jakarta.persistence`** 를 쓴다.
 
-### 3-2. 설정 (`application.properties`)
+### 3-2. 설정 (`application.yml`)
 ```properties
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 spring.datasource.url=jdbc:mysql://localhost/jpabegin?characterEncoding=utf8
