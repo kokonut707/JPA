@@ -1,2 +1,228 @@
-# JPA
-JPA 학습
+# Shop Order System
+
+**Java 21 / Spring Boot**로 만드는 이커머스 주문 백엔드입니다. 실제 이커머스 플랫폼을 개발하며 겪었던 문제인 **재고 동시성, 주문 상태 관리, 결제 멱등성, 쿼리 성능**을 중심으로 설계했습니다.
+
+> 진행 상태: 개발 중 (10일 중 1일차). [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
+
+## 프로젝트 목표
+
+| 주제 | 이 프로젝트에서 보여주려는 것 |
+|---|---|
+| 주문 흐름 | 장바구니 → 주문 → 재고 차감 → 결제 → 배송, 그리고 취소 시 재고 복구 |
+| 동시성 | 동시 주문에서도 재고 초과 판매가 없음 (멀티 스레드 테스트로 검증) |
+| 데이터 정합성 | 주문 항목의 가격 스냅샷, DB 제약 조건을 최후의 방어선으로 사용 |
+| 결제 | 멱등성 키(Idempotency Key)로 중복 결제 방지 (모의 PG) |
+| 배치 | 미결제 주문 자동 취소, 일 매출 집계 |
+| SQL 튜닝 | 주문 10만 건 이상에서 `EXPLAIN` 전후 비교 |
+| 운영 | Docker Compose, GitHub Actions CI, AWS EC2 배포 |
+
+## 기술 스택
+
+| 영역 | 기술 | 선택 이유 |
+|---|---|---|
+| 언어 / 프레임워크 | Java 21, Spring Boot 3.x, Gradle | 기업용 백엔드에서 널리 쓰이는 스택 |
+| 영속성 | Spring Data JPA, MySQL 8 | 주문·재고·결제 같은 관계형 데이터에 적합 |
+| 스키마 관리 | Flyway | 스키마와 인덱스 변경을 SQL 파일로 버전 관리하고 PR에서 리뷰 가능 |
+| 로컬 환경 | Docker Compose | 명령어 한 번으로 DB 실행 |
+| 예정 | Spring Security + JWT, Spring Batch, JUnit 5, Mockito, Testcontainers, GitHub Actions, AWS EC2 | [로드맵](#로드맵) 참고 |
+
+## 주문 상태 전이
+
+주문은 아래 전이만 허용합니다. 전이 규칙은 서비스 계층이 아니라 `Order` 엔티티의 도메인 메서드 안에 두어, 잘못된 전이를 한 곳에서 막습니다.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> PAID: 결제 성공
+    PENDING --> CANCELED: 사용자 취소 / 30분 만료
+    PAID --> SHIPPED: 출고
+    PAID --> CANCELED: 출고 전 취소
+    SHIPPED --> DELIVERED: 배송 완료
+    DELIVERED --> [*]
+    CANCELED --> [*]
+```
+
+| 현재 상태 | 가능한 다음 상태 |
+|---|---|
+| `PENDING` | `PAID`, `CANCELED` |
+| `PAID` | `SHIPPED`, `CANCELED` |
+| `SHIPPED` | `DELIVERED` |
+| `DELIVERED`, `CANCELED` | 없음 (종료 상태) |
+
+취소하면 재고를 복구합니다. 30분 이상 결제되지 않은 주문은 배치가 자동으로 취소합니다.
+
+## 데이터베이스 설계 (ERD)
+
+```mermaid
+erDiagram
+    MEMBER ||--o{ ORDERS : places
+    MEMBER ||--o{ CART_ITEM : has
+    PRODUCT ||--o{ CART_ITEM : "added to"
+    PRODUCT ||--|| STOCK : "has"
+    PRODUCT ||--o{ ORDER_ITEM : "ordered as"
+    ORDERS ||--|{ ORDER_ITEM : contains
+    ORDERS ||--o| PAYMENT : "paid by"
+    ORDERS ||--|| DELIVERY : "shipped via"
+
+    MEMBER {
+        bigint id PK
+        varchar email UK
+        varchar password
+        varchar name
+        varchar phone
+        varchar zipcode
+        varchar address1
+        varchar address2
+        varchar role
+    }
+    PRODUCT {
+        bigint id PK
+        varchar name
+        bigint price
+        varchar status
+    }
+    STOCK {
+        bigint id PK
+        bigint product_id FK, UK
+        int quantity "CHECK quantity >= 0"
+    }
+    CART_ITEM {
+        bigint id PK
+        bigint member_id FK
+        bigint product_id FK
+        int quantity
+    }
+    ORDERS {
+        bigint id PK
+        varchar order_number UK
+        bigint member_id FK
+        varchar status
+        bigint total_amount
+        datetime ordered_at
+    }
+    ORDER_ITEM {
+        bigint id PK
+        bigint order_id FK
+        bigint product_id FK
+        varchar product_name "스냅샷"
+        bigint unit_price "스냅샷"
+        int quantity
+    }
+    PAYMENT {
+        bigint id PK
+        bigint order_id FK, UK
+        varchar idempotency_key UK
+        bigint amount
+        varchar status
+        varchar pg_tx_id
+    }
+    DELIVERY {
+        bigint id PK
+        bigint order_id FK, UK
+        varchar receiver_name
+        varchar receiver_phone
+        varchar zipcode
+        varchar address1
+        varchar address2
+        varchar status
+    }
+```
+
+모든 테이블에는 `created_at`, `updated_at`이 있습니다 (가독성을 위해 위 그림에서는 생략).
+
+### 주요 설계 결정
+
+- **가격 스냅샷**: `order_item.product_name`, `unit_price`를 주문 시점에 복사합니다. 이후 상품 가격이 바뀌어도 과거 주문 금액은 변하지 않습니다.
+- **배송지 스냅샷**: 회원 주소는 주문 화면에 미리 채워 주는 기본값일 뿐이고, 실제 주문의 배송지는 `delivery`에 복사해 저장합니다. 회원이 주소를 수정해도 과거 주문은 영향을 받지 않습니다.
+- **재고 테이블 분리**: `stock`에만 행 락이나 조건부 UPDATE를 걸기 때문에 `product` 조회·수정과 서로 간섭하지 않습니다.
+- **DB 제약 조건을 최후의 방어선으로 사용**: 재고의 `CHECK (quantity >= 0)`, `order_number`와 `payment.idempotency_key`의 `UNIQUE`로, 애플리케이션 버그나 동시 요청이 있어도 데이터가 깨지지 않게 합니다.
+- **결제는 주문과 1:1**: 주문당 결제 레코드는 하나이고 `payment.order_id`에 `UNIQUE`를 걸어, 한 주문이 두 번 결제되는 것을 DB 수준에서도 막습니다. 결제가 실패하면 주문은 `PENDING`으로 두고 같은 결제 레코드로 재시도합니다. 시도 이력을 모두 남기는 구조(1:N)는 [향후 과제](#향후-과제)로 남겼습니다.
+- **인덱스는 일부러 나중에 추가**: 목록·집계 쿼리용 복합 인덱스는 튜닝 단계에서 추가해, 전후 비교가 수치로 남게 합니다. FK 컬럼은 InnoDB가 자동으로 인덱스를 만듭니다.
+- **현재 범위 밖**: 회원 탈퇴·휴면 상태와 soft delete는 [향후 과제](#향후-과제)로 남겼습니다.
+
+## 프로젝트 구조
+
+```
+com.example.shop
+├─ common      (ApiResponse, ErrorCode, BusinessException, BaseTimeEntity, 예외 처리)
+├─ member
+├─ product     (Product, Stock)
+├─ cart
+├─ order
+├─ payment     (PgClient 인터페이스, MockPgClient)
+├─ delivery
+└─ batch
+```
+
+## 실행 방법
+
+**필요한 것:** JDK 21, Docker Desktop
+
+```bash
+# 1. 예시 파일에서 환경변수 파일 생성 (필요하면 값 수정)
+cp .env.example .env
+
+# 2. MySQL 실행
+docker compose up -d
+docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
+
+# 3. 애플리케이션 실행 (시작 시 Flyway가 마이그레이션 적용)
+./gradlew bootRun
+```
+
+헬스 체크: `GET http://localhost:8080/api/health`
+
+참고 사항:
+
+- 3306 포트를 이미 사용 중이면 `docker-compose.yml`의 호스트 포트를 바꾸고(예: `3307:3306`) `application-local.yml`의 JDBC URL도 맞추세요.
+- JDBC URL의 `allowPublicKeyRetrieval=true`, `useSSL=false`는 **로컬 개발 전용** 설정입니다.
+- 애플리케이션은 `root`가 아니라 전용 DB 계정으로 접속합니다.
+
+## 로드맵
+
+- [x] 프로젝트 세팅, Docker Compose MySQL, Flyway 기본 구성 (`member` 테이블)
+- [x] 공통 코드: `ApiResponse`, `ErrorCode`, `BusinessException`, 전역 예외 처리, `BaseTimeEntity`
+- [x] 주문 상태 전이와 ERD 설계
+- [ ] Flyway `V2`: product, stock, cart, orders, order_item, payment, delivery 테이블
+- [ ] 회원가입, 상품 CRUD, 검색·페이징
+- [ ] 장바구니, 가격 스냅샷을 적용한 주문 생성
+- [ ] 동시성 제어를 적용한 재고 차감(조건부 UPDATE vs 비관적 락)과 동시 주문 테스트
+- [ ] 멱등성 키를 적용한 모의 결제, 배송 상태 전이
+- [ ] JWT 인증·권한, N+1 해결, 테스트 정리
+- [ ] 배치(미결제 주문 취소, 일 매출 집계)와 측정 결과를 포함한 SQL 튜닝
+- [ ] Dockerfile, GitHub Actions CI, AWS EC2 배포
+- [ ] 최종 문서화, 시연 영상, 트러블슈팅 정리
+
+## 개발 일지
+
+### 1일차: 환경 세팅과 설계
+
+**완료한 일**
+
+- Spring Boot 프로젝트(Java 21, Gradle, Web, JPA, Validation, MySQL, Lombok, Flyway)를 생성하고 기존 GitHub 저장소에 연결했습니다.
+- Docker Compose로 MySQL 8을 구성했습니다 (healthcheck, utf8mb4, `Asia/Seoul` 타임존, 네임드 볼륨). 접속 정보는 커밋하지 않는 `.env`에 둡니다.
+- Spring 프로파일(`local`)을 구성하고 `ddl-auto: validate`로 설정했습니다. 스키마는 Flyway가 만들고 JPA는 검증만 합니다.
+- `member` 테이블이 담긴 `V1__init.sql`을 작성하고, 앱 시작 시 Flyway가 적용하는 것을 확인했습니다.
+- 공통 계층을 구현했습니다: `ApiResponse`, `ErrorCode`, `BusinessException`, `GlobalExceptionHandler`, JPA Auditing을 적용한 `BaseTimeEntity`. 임시 health/error 엔드포인트로 동작을 확인했습니다.
+- Git 흐름을 진행했습니다: 기능 브랜치 → push → Pull Request → 머지.
+- 주문 상태 전이와 ERD를 설계했습니다 (위 내용 참고).
+
+**해결한 문제**
+
+| 문제 | 원인 | 해결 |
+|---|---|---|
+| `docker compose up`에서 스키마 검증 오류 | YAML 들여쓰기 오류 (`services`, `volumes`가 잘못 중첩됨) | 최상위 키를 0칸에 맞춰 파일을 다시 만들고 `docker compose config`로 검증 |
+| `ports are not available: 3306` | 다른 프로세스가 이미 3306 포트를 사용 중 | `netstat`으로 프로세스를 확인한 뒤 중지하거나 호스트 포트를 변경 |
+| DBeaver에서 `Public Key Retrieval is not allowed` | MySQL 8의 기본 인증 방식 | `allowPublicKeyRetrieval=true` 설정 (로컬 전용) |
+| `application.yml` YAML 오류 | `.properties` 문법이 YAML 파일에 섞여 있었음 | YAML 구조로만 다시 작성 |
+| Windows에서 `git checkout` 시 디렉터리 삭제 실패 | IDE 또는 OneDrive 동기화가 폴더를 점유 | 삭제를 건너뛰고, 작업 폴더를 OneDrive 밖으로 이동 |
+
+**다음 작업 (2일차):** `Member` 엔티티와 회원가입 API, `Product`·`Stock` 엔티티, 상품 CRUD, 검색·페이징.
+
+## 향후 과제
+
+- 회원 탈퇴·휴면 상태와 개인정보 익명화
+- 실제 PG 연동 (PG 클라이언트는 이미 인터페이스로 분리됨)
+- 결제 시도 이력 관리: 주문과 결제를 1:N으로 바꿔 실패·재시도 내역을 모두 보관
+- 트래픽이 매우 큰 경우를 위한 분산 락 또는 큐 기반 재고 예약
+- ERP 연동: 결제 완료 주문을 판매오더 API로 전달 (예: SAP OData)
