@@ -1,0 +1,15 @@
+package com.example.shop.product.repository;
+
+import com.example.shop.product.domain.Product;
+import com.example.shop.product.domain.ProductStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface ProductRepository extends JpaRepository<Product, Long> {
+
+    Page<Product> findByStatus(ProductStatus status, Pageable pageable);
+
+    Page<Product> findByStatusAndNameContainingIgnoreCase(
+            ProductStatus status, String keyword, Pageable pageable);
+}
