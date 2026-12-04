@@ -61,7 +61,7 @@ public class ProductService {
     @Transactional
     public ProductResponse update(Long id, ProductUpdateRequest req) {
         Product product = findProduct(id);
-        product.update(req.name(), req.price(), req.status());   // dirty checking issues the UPDATE
+        product.update(req.name(), req.price(), req.status());   // 변경 감지로 UPDATE가 실행된다
         return ProductResponse.of(product, findQuantity(id));
     }
 
