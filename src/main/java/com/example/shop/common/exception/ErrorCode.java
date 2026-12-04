@@ -13,7 +13,11 @@ public enum ErrorCode {
     OUT_OF_STOCK(409, "Insufficient stock"),
     INVALID_ORDER_STATE(409, "Invalid order state transition"),
     DUPLICATE_PAYMENT(409, "Payment already processed"),
-    INTERNAL_ERROR(500, "Internal server error");
+    INTERNAL_ERROR(500, "Internal server error"),
+    MEMBER_NOT_FOUND(404, "Member not found"),
+    CART_ITEM_NOT_FOUND(404, "Cart item not found"),
+    DUPLICATE_CART_ITEM(409, "Cart item already exists, please retry"),
+    PRODUCT_NOT_ON_SALE(409, "Product is not on sale");
 
     private final int status;
     private final String message;
