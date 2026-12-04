@@ -48,4 +48,9 @@ public class Product extends BaseTimeEntity {
     public void hide() {
         this.status = ProductStatus.HIDDEN;
     }
+
+    // 주문(장바구니 담기 포함)이 가능한 상태인지 확인한다. 재고는 재고 차감 시점에 따로 검증한다
+    public boolean isOrderable() {
+        return this.status == ProductStatus.ON_SALE;
+    }
 }
