@@ -2,7 +2,7 @@
 
 **Java 21 / Spring Boot**로 만드는 이커머스 주문 백엔드입니다. 실제 이커머스 플랫폼을 개발하며 겪었던 문제인 **재고 동시성, 주문 상태 관리, 결제 멱등성, 쿼리 성능**을 중심으로 설계했습니다.
 
-> 진행 상태: 개발 중 (10일 중 1일차). [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
+> 진행 상태: 개발 중 (10일 중 2일차). [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
 
 ## 프로젝트 목표
 
@@ -20,7 +20,7 @@
 
 | 영역 | 기술 | 선택 이유 |
 |---|---|---|
-| 언어 / 프레임워크 | Java 21, Spring Boot 3.x, Gradle | 기업용 백엔드에서 널리 쓰이는 스택 |
+| 언어 / 프레임워크 | Java 21, Spring Boot 4.x, Gradle | 기업용 백엔드에서 널리 쓰이는 스택 |
 | 영속성 | Spring Data JPA, MySQL 8 | 주문·재고·결제 같은 관계형 데이터에 적합 |
 | 스키마 관리 | Flyway | 스키마와 인덱스 변경을 SQL 파일로 버전 관리하고 PR에서 리뷰 가능 |
 | 로컬 환경 | Docker Compose | 명령어 한 번으로 DB 실행 |
@@ -139,6 +139,10 @@ erDiagram
 - **결제는 주문과 1:1**: 주문당 결제 레코드는 하나이고 `payment.order_id`에 `UNIQUE`를 걸어, 한 주문이 두 번 결제되는 것을 DB 수준에서도 막습니다. 결제가 실패하면 주문은 `PENDING`으로 두고 같은 결제 레코드로 재시도합니다. 시도 이력을 모두 남기는 구조(1:N)는 [향후 과제](#향후-과제)로 남겼습니다.
 - **인덱스는 일부러 나중에 추가**: 목록·집계 쿼리용 복합 인덱스는 튜닝 단계에서 추가해, 전후 비교가 수치로 남게 합니다. FK 컬럼은 InnoDB가 자동으로 인덱스를 만듭니다.
 - **현재 범위 밖**: 회원 탈퇴·휴면 상태와 soft delete는 [향후 과제](#향후-과제)로 남겼습니다.
+- **회원가입 보안과 중복 처리**: 비밀번호는 BCrypt 해시로만 저장하고 응답에는 포함하지 않습니다. 가입 시 권한은 항상 `USER`로 고정해 요청으로 관리자 권한을 얻을 수 없습니다. 이메일은 소문자로 정규화하며, 중복은 `existsByEmail`로 먼저 걸러내고 동시 요청은 DB `UNIQUE` 제약이 최종 방어합니다.
+- **상품 삭제는 `HIDDEN` 처리**: `order_item`이 상품을 FK로 참조하므로 물리 삭제하면 주문 이력 조회가 깨집니다. 그래서 삭제 대신 숨김 상태로 바꿔 주문 이력(FK)을 보존합니다.
+- **품절은 상태로 저장하지 않음**: 재고 차감은 `stock` 행만 원자적으로 수정하므로, 상품 상태에 품절을 따로 저장하면 동시 요청과 주문 취소 때 재고와 상태가 어긋날 수 있습니다. 품절 여부는 재고 수량(`stock.quantity`)으로 판단합니다.
+- **목록 조회 N+1 회피**: 상품 목록은 페이지의 상품 ID를 모아 재고를 `IN` 쿼리 한 번으로 조회합니다. 상품 수와 관계없이 재고 조회 쿼리는 1번입니다.
 
 ## 프로젝트 구조
 
@@ -183,8 +187,8 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 - [x] 프로젝트 세팅, Docker Compose MySQL, Flyway 기본 구성 (`member` 테이블)
 - [x] 공통 코드: `ApiResponse`, `ErrorCode`, `BusinessException`, 전역 예외 처리, `BaseTimeEntity`
 - [x] 주문 상태 전이와 ERD 설계
-- [ ] Flyway `V2`: product, stock, cart, orders, order_item, payment, delivery 테이블
-- [ ] 회원가입, 상품 CRUD, 검색·페이징
+- [x] Flyway `V2`: product, stock, cart, orders, order_item, payment, delivery 테이블
+- [x] 회원가입, 상품 CRUD, 검색·페이징
 - [ ] 장바구니, 가격 스냅샷을 적용한 주문 생성
 - [ ] 동시성 제어를 적용한 재고 차감(조건부 UPDATE vs 비관적 락)과 동시 주문 테스트
 - [ ] 멱등성 키를 적용한 모의 결제, 배송 상태 전이
@@ -211,13 +215,21 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 
 | 문제 | 원인 | 해결 |
 |---|---|---|
-| `docker compose up`에서 스키마 검증 오류 | YAML 들여쓰기 오류 (`services`, `volumes`가 잘못 중첩됨) | 최상위 키를 0칸에 맞춰 파일을 다시 만들고 `docker compose config`로 검증 |
 | `ports are not available: 3306` | 다른 프로세스가 이미 3306 포트를 사용 중 | `netstat`으로 프로세스를 확인한 뒤 중지하거나 호스트 포트를 변경 |
 | DBeaver에서 `Public Key Retrieval is not allowed` | MySQL 8의 기본 인증 방식 | `allowPublicKeyRetrieval=true` 설정 (로컬 전용) |
-| `application.yml` YAML 오류 | `.properties` 문법이 YAML 파일에 섞여 있었음 | YAML 구조로만 다시 작성 |
-| Windows에서 `git checkout` 시 디렉터리 삭제 실패 | IDE 또는 OneDrive 동기화가 폴더를 점유 | 삭제를 건너뛰고, 작업 폴더를 OneDrive 밖으로 이동 |
 
-**다음 작업 (2일차):** `Member` 엔티티와 회원가입 API, `Product`·`Stock` 엔티티, 상품 CRUD, 검색·페이징.
+### 2일차: 회원가입, 상품·재고 CRUD, 검색·페이징
+
+**완료한 일**
+
+- 회원가입 API(`POST /api/members`)를 구현했습니다. BCrypt 암호화, 이메일 소문자 정규화, 중복 이메일 `409` 처리, 입력 검증(`400`)을 포함합니다. 전체 Spring Security 대신 `spring-security-crypto`만 추가해 JWT 도입 전에도 모든 API가 막히지 않게 했습니다.
+- 상품·재고 엔티티와 CRUD API를 구현했습니다. 상품 등록 시 재고를 함께 생성하고, 삭제는 `HIDDEN` 처리로 대신합니다.
+- 상품 목록의 이름 검색, 페이징, 정렬을 구현했습니다. 페이지 크기 상한(최대 100)을 설정하고, 재고는 `IN` 쿼리로 한 번에 조회합니다.
+- 전역 예외 처리를 보강했습니다. 잘못된 JSON, 존재하지 않는 정렬 필드 등 클라이언트 오류를 500이 아닌 400으로 응답합니다.
+- `MemberService`, `ProductService`에 Mockito 단위 테스트를 작성했습니다.
+- 직접 호출로 확인했습니다: 정상 가입(`201`), 중복 이메일(`409`), 이메일 형식·비밀번호 길이 오류(`400`).
+
+**다음 작업 (3일차):** 장바구니 API, 주문 생성(가격 스냅샷), 주문 상태 전이 규칙과 단위 테스트.
 
 ## 향후 과제
 
