@@ -16,6 +16,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -53,7 +54,9 @@ public class Order extends BaseTimeEntity {
     private LocalDateTime orderedAt;
 
     // 주문 항목은 주문과 생명주기를 같이 한다 (주문 저장 시 함께 저장)
+    // 항상 같은 순서로 읽히도록 id 오름차순으로 정렬한다
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
+    @OrderBy("id ASC")
     private List<OrderItem> items = new ArrayList<>();
 
     public static Order create(String orderNumber, Member member, List<OrderItem> items,
@@ -65,7 +68,7 @@ public class Order extends BaseTimeEntity {
         order.orderNumber = orderNumber;
         order.member = member;
         order.status = OrderStatus.PENDING;
-        order.orderedAt = orderedAt;   // 호출한 쪽에서 넘어온 값을 그대로 쓴다
+        order.orderedAt = orderedAt;
         for (OrderItem item : items) {
             item.assignOrder(order);
             order.items.add(item);
