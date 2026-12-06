@@ -68,7 +68,7 @@ public class Order extends BaseTimeEntity {
         order.orderNumber = orderNumber;
         order.member = member;
         order.status = OrderStatus.PENDING;
-        order.orderedAt = orderedAt;
+        order.orderedAt = orderedAt;   // 호출한 쪽에서 넘어온 값을 그대로 쓴다
         for (OrderItem item : items) {
             item.assignOrder(order);
             order.items.add(item);
