@@ -63,4 +63,11 @@ public class OrderController {
                                           @PathVariable String orderNumber) {
         return ApiResponse.ok(orderQueryService.getOrder(memberId, orderNumber));
     }
+
+    // 주문 취소: 결제 대기(PENDING)나 결제 완료(PAID) 상태에서만 가능하고, 재고를 되돌린다
+    @PostMapping("/{orderNumber}/cancel")
+    public ApiResponse<OrderResponse> cancel(@RequestHeader("X-Member-Id") Long memberId,
+                                             @PathVariable String orderNumber) {
+        return ApiResponse.ok(orderService.cancelOrder(memberId, orderNumber));
+    }
 }
