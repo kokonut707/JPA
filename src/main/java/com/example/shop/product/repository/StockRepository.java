@@ -1,12 +1,12 @@
 package com.example.shop.product.repository;
 
-import jakarta.persistence.LockModeType;
 import com.example.shop.product.domain.Stock;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -19,9 +19,12 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
     // 여러 상품의 재고를 IN 쿼리 한 번으로 조회 (목록 조회의 N+1 방지)
     List<Stock> findByProductIdIn(Collection<Long> productIds);
 
-    // 주문용: 재고 행을 쓰기 잠금(SELECT ... FOR UPDATE)으로 조회한다.
-    // 상품 ID 오름차순으로 읽어 잠금 순서는 항상 동일하므로, 여러 상품 주문에서도 데드락이 생기지 않는다
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select s from Stock s where s.productId in :productIds order by s.productId asc")
-    List<Stock> findByProductIdInForUpdate(@Param("productIds") Collection<Long> productIds);
+    // 재고가 충분할 때만 차감한다. 조건 확인과 차감이 SQL 한 문장이라 동시 요청에서도 원자적이다.
+    // 반환값은 갱신된 행 수이고, 0이면 재고가 부족하다.
+    // 벌크 UPDATE에는 JPA의 자동 시각 갱신이 적용되지 않아 updatedAt을 직접 넣는다
+    @Modifying
+    @Query("update Stock s set s.quantity = s.quantity - :amount, s.updatedAt = :now "
+            + "where s.productId = :productId and s.quantity >= :amount")
+    int decreaseIfEnough(@Param("productId") Long productId, @Param("amount") int amount,
+                         @Param("now") LocalDateTime now);
 }
