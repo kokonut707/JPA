@@ -89,13 +89,14 @@ public class OrderService {
         DeliveryRequest delivery = resolveDelivery(member, deliveryRequest);
 
         // 2) 상품과 재고를 IN 쿼리로 가져온다 (N+1 방지)
+        //    재고는 비관적 락(SELECT ... FOR UPDATE)으로 조회해 커밋될 때까지 다른 주문이 기다리게 한다
         List<Long> productIds = List.copyOf(lines.keySet());
         Map<Long, Product> products = productRepository.findAllById(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
-        Map<Long, Stock> stocks = stockRepository.findByProductIdIn(productIds).stream()
+        Map<Long, Stock> stocks = stockRepository.findByProductIdInForUpdate(productIds).stream()
                 .collect(Collectors.toMap(Stock::getProductId, Function.identity()));
 
-        // 3) 항목마다 판매 가능 여부 확인 -> 재고 차감-> 이름/가격 스냅샷
+        // 3) 항목마다 판매 가능 여부 확인 -> 재고 차감 -> 이름/가격 스냅샷
         List<OrderItem> items = lines.entrySet().stream()
                 .map(entry -> {
                     Product product = products.get(entry.getKey());
@@ -109,7 +110,7 @@ public class OrderService {
                     if (stock == null) {
                         throw new BusinessException(ErrorCode.OUT_OF_STOCK);
                     }
-                    // 락 없이 재고 차감 (4일차에 락 구현 예정)
+                    // 재고 행을 비관적 락으로 잡은 상태에서 차감한다 (커밋될 때까지 다른 주문은 대기)
                     stock.decrease(entry.getValue());
                     return OrderItem.create(product.getId(), product.getName(),
                             product.getPrice(), entry.getValue());

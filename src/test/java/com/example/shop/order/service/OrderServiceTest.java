@@ -93,7 +93,7 @@ class OrderServiceTest {
         Stock mouseStock = Stock.create(2L, 5);
         given(memberRepository.findById(1L)).willReturn(Optional.of(member()));
         given(productRepository.findAllById(any())).willReturn(List.of(keyboard, mouse));
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of(keyboardStock, mouseStock));
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of(keyboardStock, mouseStock));
         stubSaves();
 
         OrderResponse response = orderService.createOrder(1L, new OrderCreateRequest(
@@ -116,7 +116,7 @@ class OrderServiceTest {
         Stock stock = Stock.create(1L, 10);
         given(memberRepository.findById(1L)).willReturn(Optional.of(member()));
         given(productRepository.findAllById(any())).willReturn(List.of(keyboard));
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of(stock));
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of(stock));
         stubSaves();
 
         OrderResponse response = orderService.createOrder(1L, new OrderCreateRequest(
@@ -132,7 +132,7 @@ class OrderServiceTest {
         Product keyboard = product(1L, "Keyboard", 50000);
         given(memberRepository.findById(1L)).willReturn(Optional.of(member()));
         given(productRepository.findAllById(any())).willReturn(List.of(keyboard));
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of(Stock.create(1L, 1)));
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of(Stock.create(1L, 1)));
 
         assertThatThrownBy(() -> orderService.createOrder(1L, new OrderCreateRequest(
                 List.of(new OrderLineRequest(1L, 2)), delivery())))
@@ -148,7 +148,7 @@ class OrderServiceTest {
         hidden.hide();
         given(memberRepository.findById(1L)).willReturn(Optional.of(member()));
         given(productRepository.findAllById(any())).willReturn(List.of(hidden));
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of(Stock.create(1L, 10)));
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of(Stock.create(1L, 10)));
 
         assertThatThrownBy(() -> orderService.createOrder(1L, new OrderCreateRequest(
                 List.of(new OrderLineRequest(1L, 1)), delivery())))
@@ -161,7 +161,7 @@ class OrderServiceTest {
     void createOrder_unknownProduct_throws() {
         given(memberRepository.findById(1L)).willReturn(Optional.of(member()));
         given(productRepository.findAllById(any())).willReturn(List.of());
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of());
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of());
 
         assertThatThrownBy(() -> orderService.createOrder(1L, new OrderCreateRequest(
                 List.of(new OrderLineRequest(999L, 1)), delivery())))
@@ -175,7 +175,7 @@ class OrderServiceTest {
         Product keyboard = product(1L, "Keyboard", 50000);
         given(memberRepository.findById(1L)).willReturn(Optional.of(member()));
         given(productRepository.findAllById(any())).willReturn(List.of(keyboard));
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of(Stock.create(1L, 10)));
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of(Stock.create(1L, 10)));
         stubSaves();
 
         OrderResponse response = orderService.createOrder(1L, new OrderCreateRequest(
@@ -205,7 +205,7 @@ class OrderServiceTest {
         Product keyboard = product(1L, "Keyboard", 50000);
         given(memberRepository.findById(1L)).willReturn(Optional.of(member()));
         given(productRepository.findAllById(any())).willReturn(List.of(keyboard));
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of(Stock.create(1L, 10)));
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of(Stock.create(1L, 10)));
         given(orderRepository.existsByOrderNumber(anyString())).willReturn(true, false);
         given(orderRepository.save(any(Order.class))).willAnswer(i -> i.getArgument(0));
         given(deliveryRepository.save(any(Delivery.class))).willAnswer(i -> i.getArgument(0));
@@ -234,7 +234,7 @@ class OrderServiceTest {
         given(memberRepository.findById(1L)).willReturn(Optional.of(member()));
         given(cartItemRepository.findByMemberIdOrderByIdAsc(1L)).willReturn(cartItems);
         given(productRepository.findAllById(any())).willReturn(List.of(keyboard));
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of(Stock.create(1L, 10)));
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of(Stock.create(1L, 10)));
         stubSaves();
 
         OrderResponse response = orderService.createOrderFromCart(1L, null);   // 본문 없이 호출
@@ -251,7 +251,7 @@ class OrderServiceTest {
         given(cartItemRepository.findByMemberIdOrderByIdAsc(1L))
                 .willReturn(List.of(CartItem.create(1L, 1L, 1)));
         given(productRepository.findAllById(any())).willReturn(List.of(hidden));
-        given(stockRepository.findByProductIdIn(any())).willReturn(List.of(Stock.create(1L, 10)));
+        given(stockRepository.findByProductIdInForUpdate(any())).willReturn(List.of(Stock.create(1L, 10)));
 
         assertThatThrownBy(() -> orderService.createOrderFromCart(1L, null))
                 .isInstanceOf(BusinessException.class);
