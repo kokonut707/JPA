@@ -138,14 +138,14 @@ class StockConcurrencyTest {
     void concurrentOrders_neverOversell() throws InterruptedException {
         Long productId = createProduct("Keyboard", 10);
         List<OrderCreateRequest> requests =
-                Collections.nCopies(50, order(new OrderLineRequest(productId, 1)));
+                Collections.nCopies(100, order(new OrderLineRequest(productId, 1)));
 
         Result result = runConcurrently(requests);
 
         int finalStock = stockOf(productId);
         Long orderedQuantity = jdbcTemplate.queryForObject(
                 "SELECT COALESCE(SUM(quantity), 0) FROM order_item", Long.class);
-        System.out.printf("[재고 동시성] 요청=50, 초기 재고=10 -> 성공=%d, 재고부족=%d, 예상 밖 실패=%d, "
+        System.out.printf("[재고 동시성] 요청=100, 초기 재고=10 -> 성공=%d, 재고부족=%d, 예상 밖 실패=%d, "
                         + "최종 재고=%d, 주문된 수량 합=%d, 소요=%dms%n",
                 result.success(), result.outOfStock(), result.unexpected(),
                 finalStock, orderedQuantity, result.elapsedMillis());
@@ -154,7 +154,7 @@ class StockConcurrencyTest {
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(result.finished()).as("60초 안에 모든 요청이 끝났는지").isTrue();
             softly.assertThat(result.success()).as("성공한 주문 수").isEqualTo(10);
-            softly.assertThat(result.outOfStock()).as("재고 부족으로 거절된 수").isEqualTo(40);
+            softly.assertThat(result.outOfStock()).as("재고 부족으로 거절된 수").isEqualTo(90);
             softly.assertThat(result.unexpected()).as("예상 밖 실패").isZero();
             softly.assertThat(finalStock).as("최종 재고").isZero();
             softly.assertThat(orderedQuantity).as("주문된 수량 합").isEqualTo(10L);
