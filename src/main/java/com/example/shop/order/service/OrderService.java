@@ -19,7 +19,6 @@ import com.example.shop.order.dto.OrderResponse;
 import com.example.shop.order.repository.DeliveryRepository;
 import com.example.shop.order.repository.OrderRepository;
 import com.example.shop.product.domain.Product;
-import com.example.shop.product.domain.Stock;
 import com.example.shop.product.repository.ProductRepository;
 import com.example.shop.product.repository.StockRepository;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -88,39 +88,38 @@ public class OrderService {
         // 1) 배송지를 확정한다 (요청 값이 없으면 회원 프로필에서)
         DeliveryRequest delivery = resolveDelivery(member, deliveryRequest);
 
-        // 2) 상품과 재고를 IN 쿼리로 가져온다 (N+1 방지)
+        // 2) 시각은 한 번만 읽어 재고 수정 시각, 주문번호 날짜, 주문 시각에서 같이 쓴다
+        LocalDateTime now = LocalDateTime.now();
+
+        // 3) 상품을 IN 쿼리로 가져온다 (N+1 방지)
         List<Long> productIds = List.copyOf(lines.keySet());
         Map<Long, Product> products = productRepository.findAllById(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
-        Map<Long, Stock> stocks = stockRepository.findByProductIdIn(productIds).stream()
-                .collect(Collectors.toMap(Stock::getProductId, Function.identity()));
 
-        // 3) 항목마다 판매 가능 여부 확인 -> 재고 차감-> 이름/가격 스냅샷
-        List<OrderItem> items = lines.entrySet().stream()
-                .map(entry -> {
-                    Product product = products.get(entry.getKey());
-                    if (product == null) {
-                        throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
-                    }
-                    if (!product.isOrderable()) {
-                        throw new BusinessException(ErrorCode.PRODUCT_NOT_ON_SALE);
-                    }
-                    Stock stock = stocks.get(entry.getKey());
-                    if (stock == null) {
-                        throw new BusinessException(ErrorCode.OUT_OF_STOCK);
-                    }
-                    // 락 없이 재고 차감 (4일차에 락 구현 예정)
-                    stock.decrease(entry.getValue());
-                    return OrderItem.create(product.getId(), product.getName(),
-                            product.getPrice(), entry.getValue());
-                })
-                .toList();
+        // 4) 항목마다 판매 가능 여부 확인 -> 재고 차감 -> 이름/가격 스냅샷 (상품 ID 오름차순)
+        List<OrderItem> items = new ArrayList<>();
+        for (Map.Entry<Long, Integer> entry : lines.entrySet()) {
+            Product product = products.get(entry.getKey());
+            if (product == null) {
+                throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+            }
+            if (!product.isOrderable()) {
+                throw new BusinessException(ErrorCode.PRODUCT_NOT_ON_SALE);
+            }
+            // 조건부 UPDATE 한 번으로 "재고가 충분하면 차감"을 원자적으로 처리한다.
+            // 갱신된 행이 0건이면 재고 부족 (재고 행이 없는 경우도 같은 결과)
+            int updated = stockRepository.decreaseIfEnough(product.getId(), entry.getValue(), now);
+            if (updated == 0) {
+                throw new BusinessException(ErrorCode.OUT_OF_STOCK);
+            }
+            items.add(OrderItem.create(product.getId(), product.getName(),
+                    product.getPrice(), entry.getValue()));
+        }
 
-        // 4) 타임스탬프는 주문 시 한번만 찍어서 주문번호의 날짜와 주문 시각에 사용한다
-        LocalDateTime now = LocalDateTime.now();
+        // 5) 주문번호 생성 (같은 시각의 날짜 사용)
         String orderNumber = generateUniqueOrderNumber(now.toLocalDate());
 
-        // 5) 주문과 배송 정보를 저장한다 (주문 저장 시 ID가 부여되므로 배송에서도 그 ID를 쓴다)
+        // 6) 주문과 배송 정보 저장 (주문 저장 시 ID가 부여되므로 배송에서도 그 ID를 사용한다)
         Order order = orderRepository.save(Order.create(orderNumber, member, items, now));
         Delivery savedDelivery = deliveryRepository.save(Delivery.create(order.getId(),
                 delivery.receiverName(), delivery.receiverPhone(),
