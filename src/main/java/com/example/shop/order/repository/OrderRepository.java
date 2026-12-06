@@ -1,10 +1,14 @@
 package com.example.shop.order.repository;
 
 import com.example.shop.order.domain.Order;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
@@ -16,6 +20,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     // 상세 조회: 본인의 주문만, 항목을 함께 가져온다
     @EntityGraph(attributePaths = "items")
     Optional<Order> findByOrderNumberAndMemberId(String orderNumber, Long memberId);
+
+    // 취소용: 본인의 주문 행을 쓰기 잠금(SELECT ... FOR UPDATE)으로 읽는다.
+    // 같은 주문을 동시에 취소하면 한 요청만 먼저 처리하고, 나머지는 기다렸다가 취소된 상태를 읽는다.
+    // 항목은 잠금 쿼리에 조인하지 않고, 필요할 때 같은 트랜잭션에서 읽는다
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where o.orderNumber = :orderNumber and o.member.id = :memberId")
+    Optional<Order> findForUpdate(@Param("orderNumber") String orderNumber,
+                                  @Param("memberId") Long memberId);
 
     // 목록 조회: 항목은 가져오지 않는다 (의도적으로 N+1을 남겨 두고 6일차에 개선 예정)
     Page<Order> findByMemberId(Long memberId, Pageable pageable);

@@ -82,6 +82,38 @@ public class OrderService {
         return response;
     }
 
+    // 주문 취소: 상태를 CANCELED로 바꾸고 주문한 수량만큼 재고를 되돌린다.
+    // 상태 변경과 재고 복원은 한 트랜잭션이라 중간에 실패하면 둘 다 롤백된다
+    @Transactional
+    public OrderResponse cancelOrder(Long memberId, String orderNumber) {
+        // 본인의 주문만 조회하고(남의 주문은 404), 주문 행을 잠가서 읽는다.
+        // 같은 주문을 동시에 취소해도 먼저 온 한 요청만 취소에 성공하므로 재고는 한 번만 복원된다
+        Order order = orderRepository.findForUpdate(orderNumber, memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
+
+        // 취소할 수 없는 상태(배송 중, 배송 완료, 이미 취소)면 INVALID_ORDER_STATE
+        order.cancel();
+
+        LocalDateTime now = LocalDateTime.now();
+        // 상품 ID 오름차순으로 복원한다. 주문 생성과 같은 순서로 재고 행을 건드려 데드락을 피한다
+        Map<Long, Integer> quantities = new TreeMap<>();
+        for (OrderItem item : order.getItems()) {
+            quantities.merge(item.getProductId(), item.getQuantity(), Integer::sum);
+        }
+        for (Map.Entry<Long, Integer> entry : quantities.entrySet()) {
+            int updated = stockRepository.increase(entry.getKey(), entry.getValue(), now);
+            if (updated == 0) {
+                // 주문이 있는데 재고 행이 없으면 잘못된 데이터이므로 롤백한다
+                throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+            }
+        }
+
+        // 주문에는 항상 배송 정보가 함께 저장된다. (없으면 잘못된 데이터)
+        Delivery delivery = deliveryRepository.findByOrderId(order.getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR));
+        return OrderResponse.of(order, delivery);
+    }
+
     // 주문 생성의 핵심 흐름. lines는 상품 ID 오름차순으로 정렬된 (상품ID → 수량)
     private OrderResponse placeOrder(Member member, Map<Long, Integer> lines,
                                      DeliveryRequest deliveryRequest) {

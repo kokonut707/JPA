@@ -27,4 +27,12 @@ public interface StockRepository extends JpaRepository<Stock, Long> {
             + "where s.productId = :productId and s.quantity >= :amount")
     int decreaseIfEnough(@Param("productId") Long productId, @Param("amount") int amount,
                          @Param("now") LocalDateTime now);
+
+    // 주문 취소 시 재고를 되돌린다. 읽고 더하고 쓰는 대신 SQL 한 문장으로 더해 갱신 유실을 막는다.
+    // 반환값은 갱신된 행 수이고, 재고 행이 없으면 0 return
+    @Modifying
+    @Query("update Stock s set s.quantity = s.quantity + :amount, s.updatedAt = :now "
+            + "where s.productId = :productId")
+    int increase(@Param("productId") Long productId, @Param("amount") int amount,
+                 @Param("now") LocalDateTime now);
 }
