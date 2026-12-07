@@ -11,7 +11,7 @@ public record OrderSummaryResponse(String orderNumber, String status, long total
                                    LocalDateTime orderedAt, int itemCount, String firstItemName) {
 
     public static OrderSummaryResponse from(Order order) {
-        // order.getItems()는 지연 로딩이라 주문마다 쿼리가 한 번씩 나간다 (N+1)
+        // order.getItems()는 지연 로딩이지만 @BatchSize로 페이지의 주문 항목을 쿼리 한 번으로 읽는다
         List<OrderItem> items = order.getItems();
         String firstItemName = items.isEmpty() ? null : items.get(0).getProductName();
         return new OrderSummaryResponse(order.getOrderNumber(), order.getStatus().name(),
