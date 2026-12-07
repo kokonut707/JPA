@@ -35,6 +35,6 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("select o from Order o where o.orderNumber = :orderNumber")
     Optional<Order> findByOrderNumberForUpdate(@Param("orderNumber") String orderNumber);
 
-    // 목록 조회: 항목은 가져오지 않는다 (의도적으로 N+1을 남겨 두고 6일차에 개선 예정)
+    // 목록 조회: 항목은 가져오지 않고, 응답을 만들 때 @BatchSize로 한꺼번에 읽는다 (N+1 해결)
     Page<Order> findByMemberId(Long memberId, Pageable pageable);
 }

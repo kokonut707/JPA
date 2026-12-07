@@ -18,6 +18,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.BatchSize;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -57,6 +58,9 @@ public class Order extends BaseTimeEntity {
     // 항상 같은 순서로 읽히도록 id 오름차순으로 정렬한다
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
     @OrderBy("id ASC")
+    // 목록 조회에서 항목을 주문마다 따로 읽지 않고, 페이지의 주문 ID를 모아 IN 쿼리로 한 번에 읽는다 (N+1 방지)
+    // 컬렉션 fetch join은 페이징이 메모리에서 처리되므로 쓰지 않는다
+    @BatchSize(size = 100)
     private List<OrderItem> items = new ArrayList<>();
 
     public static Order create(String orderNumber, Member member, List<OrderItem> items,
