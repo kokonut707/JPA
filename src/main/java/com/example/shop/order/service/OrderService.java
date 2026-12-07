@@ -17,7 +17,13 @@ import com.example.shop.order.dto.OrderFromCartRequest;
 import com.example.shop.order.dto.OrderLineRequest;
 import com.example.shop.order.dto.OrderResponse;
 import com.example.shop.order.repository.DeliveryRepository;
+import com.example.shop.order.domain.OrderStatus;
 import com.example.shop.order.repository.OrderRepository;
+import com.example.shop.payment.domain.Payment;
+import com.example.shop.payment.domain.PaymentStatus;
+import com.example.shop.payment.pg.PgClient;
+import com.example.shop.payment.pg.PgResponse;
+import com.example.shop.payment.repository.PaymentRepository;
 import com.example.shop.product.domain.Product;
 import com.example.shop.product.repository.ProductRepository;
 import com.example.shop.product.repository.StockRepository;
@@ -48,6 +54,8 @@ public class OrderService {
     private final ProductRepository productRepository;
     private final StockRepository stockRepository;
     private final CartItemRepository cartItemRepository;
+    private final PaymentRepository paymentRepository;
+    private final PgClient pgClient;
 
     @Transactional
     public OrderResponse createOrder(Long memberId, OrderCreateRequest req) {
@@ -91,6 +99,9 @@ public class OrderService {
         Order order = orderRepository.findForUpdate(orderNumber, memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
 
+        // 결제 완료 상태였는지는 상태를 바꾸기 전에 기억해 둔다 (환불 여부를 정하는 기준)
+        boolean wasPaid = order.getStatus() == OrderStatus.PAID;
+
         // 취소할 수 없는 상태(배송 중, 배송 완료, 이미 취소)면 INVALID_ORDER_STATE
         order.cancel();
 
@@ -106,6 +117,22 @@ public class OrderService {
                 // 주문이 있는데 재고 행이 없으면 잘못된 데이터이므로 롤백한다
                 throw new BusinessException(ErrorCode.INTERNAL_ERROR);
             }
+        }
+
+        // 결제 완료 상태였다면 PG에 환불을 요청하고 결제를 REFUNDED로 바꾼다.
+        // PG 호출은 되돌릴 수 없으므로 DB에서 실패할 수 있는 작업(재고 복원)을 먼저 끝내고 마지막에 부른다.
+        // 환불이 거절되면 예외로 롤백되어 주문은 PAID, 재고는 그대로 남는다
+        if (wasPaid) {
+            Payment payment = paymentRepository.findByOrderId(order.getId())
+                    .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR));
+            if (payment.getStatus() != PaymentStatus.APPROVED) {
+                throw new BusinessException(ErrorCode.INVALID_PAYMENT_STATE);
+            }
+            PgResponse refund = pgClient.refund(payment.getPgTxId(), payment.getAmount());
+            if (!refund.success()) {
+                throw new BusinessException(ErrorCode.REFUND_FAILED);
+            }
+            payment.refund();
         }
 
         // 주문에는 항상 배송 정보가 함께 저장된다. (없으면 잘못된 데이터)
