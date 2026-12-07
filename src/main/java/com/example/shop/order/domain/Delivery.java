@@ -1,6 +1,8 @@
 package com.example.shop.order.domain;
 
 import com.example.shop.common.entity.BaseTimeEntity;
+import com.example.shop.common.exception.BusinessException;
+import com.example.shop.common.exception.ErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -55,5 +57,21 @@ public class Delivery extends BaseTimeEntity {
         delivery.address2 = address2;
         delivery.status = DeliveryStatus.READY;
         return delivery;
+    }
+
+    public void ship() {
+        changeStatus(DeliveryStatus.SHIPPING);
+    }
+
+    public void deliver() {
+        changeStatus(DeliveryStatus.DELIVERED);
+    }
+
+    // 허용되지 않은 변경은 예외로 처리
+    private void changeStatus(DeliveryStatus next) {
+        if (!this.status.canTransitionTo(next)) {
+            throw new BusinessException(ErrorCode.INVALID_DELIVERY_STATE);
+        }
+        this.status = next;
     }
 }

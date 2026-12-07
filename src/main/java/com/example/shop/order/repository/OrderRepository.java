@@ -29,6 +29,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Optional<Order> findForUpdate(@Param("orderNumber") String orderNumber,
                                   @Param("memberId") Long memberId);
 
+    // 관리자용(출고, 배송 완료): 소유자와 상관없이 주문번호로 주문 행을 잠가서 읽는다.
+    // 같은 주문의 취소, 출고와 동시에 들어와도 한 번에 하나씩만 처리된다
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where o.orderNumber = :orderNumber")
+    Optional<Order> findByOrderNumberForUpdate(@Param("orderNumber") String orderNumber);
+
     // 목록 조회: 항목은 가져오지 않는다 (의도적으로 N+1을 남겨 두고 6일차에 개선 예정)
     Page<Order> findByMemberId(Long memberId, Pageable pageable);
 }

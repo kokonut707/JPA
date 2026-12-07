@@ -20,7 +20,11 @@ public enum ErrorCode {
     PRODUCT_NOT_ON_SALE(409, "Product is not on sale"),
     ORDER_NOT_FOUND(404, "Order not found"),
     EMPTY_CART(400, "Cart is empty"),
-    DELIVERY_INFO_REQUIRED(400, "Delivery information is required");
+    DELIVERY_INFO_REQUIRED(400, "Delivery information is required"),
+    INVALID_PAYMENT_STATE(409, "Invalid payment state transition"),
+    IDEMPOTENCY_KEY_REUSED(409, "Idempotency key was already used for another order"),
+    REFUND_FAILED(502, "Refund was rejected by the payment gateway"),
+    INVALID_DELIVERY_STATE(409, "Invalid delivery state transition");
 
     private final int status;
     private final String message;
