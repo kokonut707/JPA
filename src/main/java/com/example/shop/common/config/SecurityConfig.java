@@ -32,9 +32,9 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // 가입, 로그인, 상품 조회는 로그인 없이 누구나 쓸 수 있다
+                        // 가입, 로그인, 상품 조회, 헬스 체크는 로그인 없이 누구나 쓸 수 있다
                         .requestMatchers(HttpMethod.POST, "/api/members", "/api/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/products", "/api/products/*").permitAll()
                         // 관리자 전용: 출고·배송 완료, 상품 등록·수정·숨김
                         .requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
                         .requestMatchers(HttpMethod.POST, "/api/products").hasRole(Role.ADMIN.name())

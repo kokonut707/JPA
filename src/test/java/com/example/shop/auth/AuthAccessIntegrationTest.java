@@ -232,6 +232,7 @@ class AuthAccessIntegrationTest {
     @Test
     void publicApis_workWithoutToken() throws Exception {
         mockMvc.perform(get("/api/products")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/health")).andExpect(status().isOk());
         mockMvc.perform(post("/api/members")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"new@example.com\",\"password\":\"password123\","

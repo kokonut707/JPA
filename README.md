@@ -2,7 +2,7 @@
 
 **Java 21 / Spring Boot**로 만드는 이커머스 주문 백엔드입니다. 실제 이커머스 플랫폼을 개발하며 겪었던 문제인 **재고 동시성, 주문 상태 관리, 결제 멱등성, 쿼리 성능**을 중심으로 설계했습니다.
 
-> 진행 상태: 개발 중 (10일 중 5일차). [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
+> 진행 상태: 주문·결제·배송·인증 핵심 기능 구현 완료. 배치, SQL 튜닝, CI/배포는 예정입니다. [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
 
 ## 프로젝트 목표
 
@@ -12,9 +12,10 @@
 | 동시성 | 동시 주문에서도 재고 초과 판매가 없음 (멀티 스레드 테스트로 검증) |
 | 데이터 정합성 | 주문 항목의 가격 스냅샷, DB 제약 조건을 최후의 방어선으로 사용 |
 | 결제 | 멱등성 키(Idempotency Key)로 중복 결제 방지 (모의 PG) |
-| 배치 | 미결제 주문 자동 취소, 일 매출 집계 |
-| SQL 튜닝 | 주문 10만 건 이상에서 `EXPLAIN` 전후 비교 |
-| 운영 | Docker Compose, GitHub Actions CI, AWS EC2 배포 |
+| 인증·권한 | JWT 로그인, 역할(`USER`/`ADMIN`) 기반 접근 제어 |
+| 배치 (예정) | 미결제 주문 자동 취소, 일 매출 집계 |
+| SQL 튜닝 (예정) | 주문 10만 건 이상에서 `EXPLAIN` 전후 비교 |
+| 운영 | Docker Compose(적용), GitHub Actions CI와 AWS EC2 배포(예정) |
 
 ## 기술 스택
 
@@ -25,7 +26,8 @@
 | 스키마 관리 | Flyway | 스키마와 인덱스 변경을 SQL 파일로 버전 관리하고 PR에서 리뷰 가능 |
 | 로컬 환경 | Docker Compose | 명령어 한 번으로 DB 실행 |
 | 테스트 | JUnit 5, Mockito, Testcontainers(MySQL) | 단위 테스트는 Mockito로, 동시성은 실제 MySQL 컨테이너에서 검증 |
-| 예정 | Spring Security + JWT, Spring Batch, GitHub Actions, AWS EC2 | [로드맵](#로드맵) 참고 |
+| 인증 | Spring Security, JWT(Nimbus, HS256) | 세션 없는 토큰 방식. 서명·만료 검증은 검증된 라이브러리에 맡김 |
+| 예정 | Spring Batch, GitHub Actions, AWS EC2 | [로드맵](#로드맵) 참고 |
 
 ## 주문 상태 전이
 
@@ -50,7 +52,7 @@ stateDiagram-v2
 | `SHIPPED` | `DELIVERED` |
 | `DELIVERED`, `CANCELED` | 없음 (종료 상태) |
 
-취소하면 재고를 복구합니다. 30분 이상 결제되지 않은 주문은 배치가 자동으로 취소합니다.
+취소하면 재고를 복구합니다. 30분 이상 결제되지 않은 주문을 배치가 자동으로 취소하는 기능은 예정입니다.
 
 ## 데이터베이스 설계 (ERD)
 
@@ -159,7 +161,7 @@ erDiagram
 - **동시 결제는 주문 행 락으로 직렬화**: 결제는 주문 행을 `SELECT ... FOR UPDATE`로 먼저 읽습니다. 같은 키 요청이 동시에 와도 먼저 온 요청이 끝난 뒤에 나머지가 저장된 결과를 읽으므로 PG는 한 번만 호출됩니다. 결제에는 "처리 중" 같은 중간 상태가 필요하지 않습니다. 이 잠금 조회가 트랜잭션의 첫 쿼리여야 하는 이유는, MySQL `REPEATABLE READ`가 첫 일반 조회 시점의 스냅샷을 쓰기 때문입니다. 서로 다른 주문에 같은 키가 동시에 오는 경우는 `payment.idempotency_key`의 `UNIQUE` 제약이 최후 방어선이고, 충돌은 `409`로 바꿉니다.
 - **결제 실패는 `200` + `status: FAILED`**: 실패한 결제도 결제 행으로 남겨야 하므로 예외로 롤백하지 않습니다. 주문은 `PENDING`을 유지하고, 같은 키로 다시 요청하면 실패 결과를 그대로 돌려주며, 새 키로 요청하면 같은 결제 행을 재사용해 다시 시도합니다.
 - **환불은 마지막에**: 결제 완료 주문을 취소하면 주문 취소, 재고 복원, PG 환불, 결제 `REFUNDED`가 한 트랜잭션입니다. PG 호출은 되돌릴 수 없으므로 DB에서 실패할 수 있는 재고 복원을 먼저 하고 환불은 마지막에 부릅니다. 환불이 거절되면(`REFUND_FAILED`, `502`) 롤백되어 주문은 `PAID`, 재고는 그대로 남습니다.
-- **출고·배송 완료는 주문과 배송을 함께 전이**: `/api/admin/orders/**`에서 주문(`PAID → SHIPPED → DELIVERED`)과 배송(`READY → SHIPPING → DELIVERED`)을 같은 트랜잭션에서 바꾸며, 규칙은 `OrderStatus`, `DeliveryStatus`에만 있습니다. 주문 행을 잠그고 처리하므로 같은 주문의 출고와 취소가 동시에 와도 하나만 성공하고, 출고된 주문은 취소할 수 없습니다. 관리자 경로를 `/api/admin/**`로 모아 6일차에 ADMIN 권한을 한 줄로 걸 수 있게 했습니다.
+- **출고·배송 완료는 주문과 배송을 함께 전이**: `/api/admin/orders/**`에서 주문(`PAID → SHIPPED → DELIVERED`)과 배송(`READY → SHIPPING → DELIVERED`)을 같은 트랜잭션에서 바꾸며, 규칙은 `OrderStatus`, `DeliveryStatus`에만 있습니다. 주문 행을 잠그고 처리하므로 같은 주문의 출고와 취소가 동시에 와도 하나만 성공하고, 출고된 주문은 취소할 수 없습니다. 관리자 경로를 `/api/admin/**`로 모아 ADMIN 권한을 한 줄로 걸 수 있게 했습니다(6일차에 적용).
 
 ## 프로젝트 구조
 
@@ -171,7 +173,8 @@ com.example.shop
 ├─ cart        (CartItem)
 ├─ order       (Order, OrderItem, Delivery, OrderStatus)
 ├─ payment     (PgClient 인터페이스, MockPgClient)
-└─ batch
+├─ auth        (로그인, JWT 발급)
+└─ batch       (예정)
 ```
 
 ## 실행 방법
@@ -191,6 +194,21 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 ```
 
 헬스 체크: `GET http://localhost:8080/api/health`
+
+인증 흐름 예시 (가입 → 로그인 → 토큰으로 호출):
+
+```bash
+curl -X POST localhost:8080/api/members -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"password123","name":"Tester"}'
+
+curl -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"password123"}'
+# 응답의 data.accessToken 값을 아래 <TOKEN>에 넣습니다
+
+curl localhost:8080/api/cart -H "Authorization: Bearer <TOKEN>"
+```
+
+JWT 서명 키는 `application.yml`에 개발용 기본값이 있고, 운영에서는 환경 변수 `APP_JWT_SECRET`(32바이트 이상)으로 바꿔야 합니다.
 
 참고 사항:
 
@@ -219,9 +237,10 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 | POST | `/api/orders/{orderNumber}/payments` | 결제 (`Idempotency-Key` 헤더 필수, 같은 키는 처음 결과를 그대로 반환) |
 | POST | `/api/admin/orders/{orderNumber}/ship` | 출고 (관리자, 주문 `SHIPPED` + 배송 `SHIPPING`) |
 | POST | `/api/admin/orders/{orderNumber}/deliver` | 배송 완료 (관리자, 주문과 배송 `DELIVERED`) |
+| POST | `/api/auth/login` | 로그인 (이메일·비밀번호 → Bearer 액세스 토큰, 유효 시간 1시간) |
 | GET | `/api/health` | 헬스 체크 |
 
-장바구니, 주문, 결제 API는 JWT 도입 전까지 임시로 `X-Member-Id` 헤더로 회원을 구분합니다(6일차에 교체). `/api/admin/**`는 인증이 없는 상태이며 6일차에 ADMIN 권한을 적용합니다.
+가입(`POST /api/members`), 로그인, 상품 조회(GET)를 뺀 모든 API는 `Authorization: Bearer <토큰>` 헤더가 필요합니다. `/api/admin/**`와 상품 등록·수정·숨김은 `ADMIN`만 호출할 수 있습니다. 토큰이 없거나 잘못됐으면 `401`, 권한이 부족하면 `403`입니다.
 
 ## 로드맵
 
@@ -234,10 +253,11 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 - [x] 동시성 제어를 적용한 재고 차감(조건부 UPDATE vs 비관적 락)과 동시 주문 테스트
 - [x] 주문 취소와 재고 복원, 동시 취소 테스트
 - [x] 멱등성 키를 적용한 모의 결제, 취소 시 환불, 배송 상태 전이
-- [ ] JWT 인증·권한, N+1 해결, 테스트 정리
-- [ ] 배치(미결제 주문 취소, 일 매출 집계)와 측정 결과를 포함한 SQL 튜닝
-- [ ] Dockerfile, GitHub Actions CI, AWS EC2 배포
-- [ ] 최종 문서화, 시연 영상, 트러블슈팅 정리
+- [x] 주문 목록 N+1 해결, JWT 인증·권한과 접근 제어 테스트
+- [ ] GitHub Actions CI
+- [ ] 최종 문서화, 화면 캡처, 트러블슈팅 정리
+- [ ] (예정) 배치(미결제 주문 취소, 일 매출 집계)와 측정 결과를 포함한 SQL 튜닝
+- [ ] (예정) Dockerfile, AWS EC2 배포
 
 ## 개발 일지
 
@@ -339,8 +359,8 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 
 **알려진 한계 (의도)**
 
-- 결제 API가 아직 없어 `PAID` 주문을 취소해도 환불 처리는 하지 않습니다. 5일차에 결제를 구현하며 연결합니다.
-- 취소 시 배송(`delivery`) 상태는 바꾸지 않습니다. 배송 상태 전이를 만들 때 함께 정리합니다.
+- 결제 API가 아직 없어 `PAID` 주문을 취소해도 환불 처리는 하지 않았습니다. (5일차에 결제와 환불을 구현해 해결)
+- 취소 시 배송(`delivery`) 상태는 바꾸지 않습니다. 취소는 출고 전에만 가능하므로 배송은 `READY`로 남습니다.
 - 락 대기 시간 제한은 MySQL 기본값(`innodb_lock_wait_timeout`)을 그대로 씁니다.
 
 **해결한 문제**
@@ -379,7 +399,7 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 - 모의 PG를 같은 프로세스에서 호출하므로 결제를 한 트랜잭션에서 처리하고, 그동안 주문 행 락을 잡고 있습니다. 실제 PG를 붙이면 외부 호출을 트랜잭션 밖으로 빼고 "처리 중" 상태를 두어야 합니다.
 - 실패 후 새 키로 재시도하면 결제 행의 키가 새 키로 바뀌어, 이전 키로 다시 요청하면 새 요청으로 처리됩니다. 키 이력은 남기지 않습니다(향후 과제의 결제 이력 1:N과 같은 맥락).
 - 환불 호출이 성공한 직후 DB 커밋이 실패하면 PG와 DB가 어긋날 수 있습니다. 환불을 마지막에 부르는 것으로 그 창을 줄였지만 없애지는 못합니다.
-- `/api/admin/**`는 아직 인증이 없습니다. 6일차에 JWT와 ADMIN 권한을 적용합니다.
+- `/api/admin/**`는 이 시점에는 인증이 없었고, 6일차에 JWT와 ADMIN 권한을 적용했습니다.
 
 **해결한 문제**
 
@@ -388,9 +408,7 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 | 같은 키 동시 요청에서 PG가 여러 번 호출될 수 있음 | 두 요청이 모두 "처음 보는 키"로 판단하고 진행 | 주문 행을 `FOR UPDATE`로 먼저 잠가 요청을 한 줄로 세움 |
 | 환불 뒤 DB 단계가 실패하면 되돌릴 수 없음 | PG 호출은 트랜잭션 롤백 대상이 아님 | DB에서 실패할 수 있는 재고 복원을 먼저 하고 PG 환불은 마지막에 호출 |
 
-**다음 작업 (6일차):** 주문 목록 N+1 해결과 쿼리 수 기록, JWT 인증·권한(`X-Member-Id` 교체, `/api/admin/**`에 ADMIN), 인증 이후 테스트 정리.
-
-### 6일차: 주문 목록 N+1 해결, JWT 인증 (진행 중)
+### 6일차: 주문 목록 N+1 해결, JWT 인증
 
 **완료한 일**
 
@@ -403,6 +421,31 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 | 20 | 22개 | 3개 |
 
 수정 전에는 `2 + 페이지 크기`(목록 1, 개수 1, 항목 N)로 늘어났고, 수정 후에는 페이지 크기와 무관하게 목록 1, 개수 1, 항목 1로 일정합니다. 한 페이지의 주문이 100건을 넘으면 항목 조회가 100건 단위로 나뉩니다.
+
+- Spring Security와 Nimbus(`spring-boot-starter-oauth2-resource-server`)로 JWT 인증을 구현했습니다. 로그인(`POST /api/auth/login`)이 HS256으로 서명한 액세스 토큰(1시간)을 발급하고, 이후 요청은 서명과 만료 시간을 검증합니다.
+- `X-Member-Id` 헤더를 없애고, 서명 검증이 끝난 토큰의 회원 ID(`sub`)를 `@LoginMember`로 컨트롤러에 주입합니다. 클라이언트가 헤더를 조작해 다른 회원 행세를 할 수 없습니다.
+- 접근 규칙: 가입·로그인·상품 조회는 공개, `/api/admin/**`와 상품 등록·수정·숨김은 `ADMIN`, 나머지는 로그인한 회원. 정의하지 않은 새 API는 기본적으로 인증이 필요합니다. 401과 403도 다른 API와 같은 `ApiResponse` 형식으로 응답합니다.
+- 테스트: `JwtTokenServiceTest`, `AuthServiceTest`(단위), `AuthAccessIntegrationTest`(보안 필터 체인 + Testcontainers).
+
+**인증 설계 결정**
+
+- 토큰에는 회원 ID와 권한(`role`)만 담고 이메일, 이름 같은 개인정보는 넣지 않습니다.
+- 이메일이 없을 때와 비밀번호가 틀렸을 때 같은 오류(`INVALID_CREDENTIALS`)를 돌려줘, 가입된 이메일인지 알아낼 수 없게 했습니다.
+- 서명 키는 32바이트 이상이 아니면 애플리케이션이 시작되지 않습니다. 저장소의 기본 키는 개발용이고, 운영에서는 환경 변수 `APP_JWT_SECRET`으로 바꿔야 합니다.
+- 관리자 계정을 만드는 API는 없습니다(가입은 항상 `USER`). 운영자가 DB에서 직접 올립니다.
+
+```sql
+UPDATE member SET role = 'ADMIN' WHERE email = 'admin@example.com';
+```
+
+**알려진 한계 (의도)**
+
+- 액세스 토큰만 발급하므로 로그아웃이나 강제 만료가 없고, 만료(1시간)까지 유효합니다. 리프레시 토큰은 범위에서 뺐습니다.
+- 로그인 시도 횟수 제한(rate limiting)이 없습니다.
+- 회원이 없을 때는 비밀번호 해시 비교를 건너뛰어 응답 시간 차이가 생길 수 있습니다(타이밍 차이로 이메일 존재 여부를 추측할 수 있음).
+- 토큰이 발급된 뒤 권한이 바뀌면 만료 전까지는 이전 권한이 유지됩니다.
+
+**다음 작업:** GitHub Actions CI로 테스트 자동화, 문서 정리. 배치(미결제 주문 취소, 일 매출 집계), SQL 튜닝, Docker·AWS EC2 배포는 일정상 뒤로 미뤘습니다.
 
 ## 향후 과제
 
