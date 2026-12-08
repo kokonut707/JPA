@@ -8,3 +8,9 @@ spring:
       pageable:
         default-page-size: 20
         max-page-size: 100
+
+app:
+  jwt:
+    # 개발용 기본값. 실제 환경에서는 환경 변수 APP_JWT_SECRET으로 덮어쓴다 (32바이트 이상)
+    secret: ${APP_JWT_SECRET:local-dev-only-secret-key-change-me-0123456789}
+    expiration-minutes: 60

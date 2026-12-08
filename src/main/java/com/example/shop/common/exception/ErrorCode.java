@@ -24,7 +24,10 @@ public enum ErrorCode {
     INVALID_PAYMENT_STATE(409, "Invalid payment state transition"),
     IDEMPOTENCY_KEY_REUSED(409, "Idempotency key was already used for another order"),
     REFUND_FAILED(502, "Refund was rejected by the payment gateway"),
-    INVALID_DELIVERY_STATE(409, "Invalid delivery state transition");
+    INVALID_DELIVERY_STATE(409, "Invalid delivery state transition"),
+    INVALID_CREDENTIALS(401, "Invalid email or password"),
+    UNAUTHORIZED(401, "Authentication is required"),
+    FORBIDDEN(403, "Access is denied");
 
     private final int status;
     private final String message;

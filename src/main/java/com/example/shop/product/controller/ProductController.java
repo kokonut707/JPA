@@ -30,7 +30,7 @@ public class ProductController {
 
     private final ProductService productService;
 
-    // TODO: 상품 등록·수정·숨김은 ADMIN만 가능하도록 제한 (6일차)
+    // 상품 등록·수정·숨김은 ADMIN만 가능하다 (SecurityConfig에서 제한)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<ProductResponse> create(@Valid @RequestBody ProductCreateRequest request) {

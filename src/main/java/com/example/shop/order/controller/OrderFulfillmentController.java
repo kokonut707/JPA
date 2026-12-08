@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// 관리자 전용 API. TODO: 인증이 없는 상태이므로 6일차에 /api/admin/** 에 ADMIN 권한을 건다
+// 관리자 전용 API. /api/admin/** 는 SecurityConfig에서 ADMIN 권한만 허용한다
 @RestController
 @RequestMapping("/api/admin/orders")
 @RequiredArgsConstructor
