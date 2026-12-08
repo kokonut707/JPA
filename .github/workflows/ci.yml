@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 같은 브랜치에 새 커밋이 오면 이전 실행은 취소한다
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Gradle 의존성과 빌드 캐시를 저장해 두 번째 실행부터 빨라지게 한다
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      # Windows에서 커밋한 gradlew는 실행 권한이 없어서 Linux 러너에서 직접 준다
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # ubuntu-latest에는 Docker가 있어서 Testcontainers가 MySQL 컨테이너를 띄울 수 있다
+      - name: Run tests
+        run: ./gradlew test --no-daemon
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-report
+          path: build/reports/tests/test
+          retention-days: 7
