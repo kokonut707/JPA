@@ -105,19 +105,7 @@ public class OrderService {
         // 취소할 수 없는 상태(배송 중, 배송 완료, 이미 취소)면 INVALID_ORDER_STATE
         order.cancel();
 
-        LocalDateTime now = LocalDateTime.now();
-        // 상품 ID 오름차순으로 복원한다. 주문 생성과 같은 순서로 재고 행을 건드려 데드락을 피한다
-        Map<Long, Integer> quantities = new TreeMap<>();
-        for (OrderItem item : order.getItems()) {
-            quantities.merge(item.getProductId(), item.getQuantity(), Integer::sum);
-        }
-        for (Map.Entry<Long, Integer> entry : quantities.entrySet()) {
-            int updated = stockRepository.increase(entry.getKey(), entry.getValue(), now);
-            if (updated == 0) {
-                // 주문이 있는데 재고 행이 없으면 잘못된 데이터이므로 롤백한다
-                throw new BusinessException(ErrorCode.INTERNAL_ERROR);
-            }
-        }
+        restoreStock(order, LocalDateTime.now());
 
         // 결제 완료 상태였다면 PG에 환불을 요청하고 결제를 REFUNDED로 바꾼다.
         // PG 호출은 되돌릴 수 없으므로 DB에서 실패할 수 있는 작업(재고 복원)을 먼저 끝내고 마지막에 부른다.
@@ -139,6 +127,39 @@ public class OrderService {
         Delivery delivery = deliveryRepository.findByOrderId(order.getId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR));
         return OrderResponse.of(order, delivery);
+    }
+
+    // 결제 기한(threshold)이 지난 미결제 주문이면 취소하고 재고를 되돌린다. 취소했으면 true.
+    // 자동 취소 스케줄러가 주문마다 따로 호출하므로 주문마다 별도 트랜잭션이다
+    @Transactional
+    public boolean expireIfUnpaid(String orderNumber, LocalDateTime threshold) {
+        // 주문 행을 잠가서 읽는다. 같은 주문의 결제, 취소와 동시에 와도 한 번에 하나씩만 처리된다
+        Order order = orderRepository.findByOrderNumberForUpdate(orderNumber).orElse(null);
+        if (order == null) {
+            return false;
+        }
+        // 잠금을 잡은 뒤 상태를 다시 확인한다. 조회한 뒤 결제되었거나 이미 취소되었을 수 있다
+        if (order.getStatus() != OrderStatus.PENDING || !order.getOrderedAt().isBefore(threshold)) {
+            return false;
+        }
+        order.cancel();
+        restoreStock(order, LocalDateTime.now());
+        return true;
+    }
+
+    // 주문한 수량만큼 재고를 되돌린다. 상품 ID 오름차순으로 복원해 주문 생성과 같은 순서로 재고 행을 건드려 데드락을 피한다
+    private void restoreStock(Order order, LocalDateTime now) {
+        Map<Long, Integer> quantities = new TreeMap<>();
+        for (OrderItem item : order.getItems()) {
+            quantities.merge(item.getProductId(), item.getQuantity(), Integer::sum);
+        }
+        for (Map.Entry<Long, Integer> entry : quantities.entrySet()) {
+            int updated = stockRepository.increase(entry.getKey(), entry.getValue(), now);
+            if (updated == 0) {
+                // 주문이 있는데 재고 행이 없으면 잘못된 데이터이므로 롤백한다
+                throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+            }
+        }
     }
 
     // 주문 생성의 핵심 흐름. lines는 상품 ID 오름차순으로 정렬된 (상품ID → 수량)
