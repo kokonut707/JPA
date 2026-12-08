@@ -1,5 +1,7 @@
 # Shop Order System
 
+[![CI](https://github.com/kokonut707/JPA/actions/workflows/ci.yml/badge.svg)](https://github.com/kokonut707/JPA/actions/workflows/ci.yml)
+
 **Java 21 / Spring Boot**로 만드는 이커머스 주문 백엔드입니다. 실제 이커머스 플랫폼을 개발하며 겪었던 문제인 **재고 동시성, 주문 상태 관리, 결제 멱등성, 쿼리 성능**을 중심으로 설계했습니다.
 
 > 진행 상태: 주문·결제·배송·인증 핵심 기능 구현 완료. 배치, SQL 튜닝, CI/배포는 예정입니다. [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
