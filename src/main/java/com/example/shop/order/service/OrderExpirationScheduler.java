@@ -19,8 +19,8 @@ public class OrderExpirationScheduler {
     private final OrderExpirationService expirationService;
 
     // fixedDelay: 이전 실행이 끝난 뒤 간격을 센다. 실행이 길어져도 두 실행이 겹치지 않는다
-    @Scheduled(fixedDelayString = "${app.order.expiration.interval-seconds:60}",
-            initialDelayString = "${app.order.expiration.interval-seconds:60}",
+    @Scheduled(fixedDelayString = "${app.order.expiration.interval-seconds:300}",
+            initialDelayString = "${app.order.expiration.interval-seconds:300}",
             timeUnit = TimeUnit.SECONDS)
     public void run() {
         expirationService.expireUnpaidOrders(LocalDateTime.now());
