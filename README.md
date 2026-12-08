@@ -4,7 +4,7 @@
 
 **Java 21 / Spring Boot**로 만드는 이커머스 주문 백엔드입니다. 실제 이커머스 플랫폼을 개발하며 겪었던 문제인 **재고 동시성, 주문 상태 관리, 결제 멱등성, 쿼리 성능**을 중심으로 설계했습니다.
 
-> 진행 상태: 주문·결제·배송·인증 핵심 기능 구현 완료. 배치, SQL 튜닝, CI/배포는 예정입니다. [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
+> 진행 상태: 주문·결제·배송·인증·미결제 주문 자동 취소와 CI까지 구현 완료. 일 매출 집계 배치, SQL 튜닝, AWS 배포는 예정입니다. [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
 
 ## 프로젝트 목표
 
@@ -158,7 +158,7 @@ erDiagram
 - **주문 취소는 주문 행을 잠그고, 재고는 UPDATE로 복원**: 취소는 "상태를 읽고, 취소 가능 여부를 판단하고, 재고를 되돌리는" 읽기 후 판단 구조입니다. 그래서 주문 행을 `SELECT ... FOR UPDATE`로 읽어 같은 주문의 동시 취소를 직렬화하고(재고 이중 복원 방지), 상태 전이 규칙은 `OrderStatus` 한 곳에만 둡니다. 재고 복원은 `quantity = quantity + :n` UPDATE로 처리하며, 상품 ID 순서로 갱신합니다. 단순 카운터는 조건부 UPDATE, 상태 규칙이 따라오는 데이터는 락으로 나눈 선택입니다.
 - **주문 목록 조회의 N+1은 `@BatchSize`로 해결**: 주문마다 항목을 지연 로딩하면 쿼리가 `2 + 주문 수`번 나갑니다(목록 1, 개수 1, 항목 N). `Order.items`에 `@BatchSize(size = 100)`을 붙여 페이지의 주문 ID를 모아 항목을 `IN` 쿼리 한 번으로 읽으므로, 페이지 크기와 상관없이 3개(목록, 개수, 항목)로 일정합니다. 컬렉션 `fetch join`은 페이징이 메모리에서 처리되어 쓰지 않았습니다. 상세 조회는 `@EntityGraph`로 주문과 항목을 한 번에 가져옵니다. 전후 수치는 [개발 일지](#개발-일지)의 6일차에 있습니다.
 
-### 결제와 배송 설계
+### 결제, 배송, 자동 취소 설계
 
 - **멱등성 키**: 결제 API는 `Idempotency-Key` 헤더가 필수입니다(비어 있거나 64자를 넘으면 `400`). 같은 키와 같은 주문으로 다시 요청하면 PG를 다시 호출하지 않고 저장된 결과를 그대로 돌려주고, 같은 키로 다른 주문을 결제하려 하면 `409`입니다. 결제 금액은 요청이 아니라 주문 합계에서 가져옵니다.
 - **동시 결제는 주문 행 락으로 직렬화**: 결제는 주문 행을 `SELECT ... FOR UPDATE`로 먼저 읽습니다. 같은 키 요청이 동시에 와도 먼저 온 요청이 끝난 뒤에 나머지가 저장된 결과를 읽으므로 PG는 한 번만 호출됩니다. 결제에는 "처리 중" 같은 중간 상태가 필요하지 않습니다. 이 잠금 조회가 트랜잭션의 첫 쿼리여야 하는 이유는, MySQL `REPEATABLE READ`가 첫 일반 조회 시점의 스냅샷을 쓰기 때문입니다. 서로 다른 주문에 같은 키가 동시에 오는 경우는 `payment.idempotency_key`의 `UNIQUE` 제약이 최후 방어선이고, 충돌은 `409`로 바꿉니다.
@@ -179,7 +179,7 @@ com.example.shop
 ├─ order       (Order, OrderItem, Delivery, OrderStatus)
 ├─ payment     (PgClient 인터페이스, MockPgClient)
 ├─ auth        (로그인, JWT 발급)
-└─ batch       (예정)
+└─ batch       (예정: 일 매출 집계)
 ```
 
 ## 실행 방법
@@ -245,7 +245,7 @@ JWT 서명 키는 `application.yml`에 개발용 기본값이 있고, 운영에�
 | POST | `/api/auth/login` | 로그인 (이메일·비밀번호 → Bearer 액세스 토큰, 유효 시간 1시간) |
 | GET | `/api/health` | 헬스 체크 |
 
-가입(`POST /api/members`), 로그인, 상품 조회(GET)를 뺀 모든 API는 `Authorization: Bearer <토큰>` 헤더가 필요합니다. `/api/admin/**`와 상품 등록·수정·숨김은 `ADMIN`만 호출할 수 있습니다. 토큰이 없거나 잘못됐으면 `401`, 권한이 부족하면 `403`입니다.
+가입(`POST /api/members`), 로그인, 헬스 체크, 상품 조회(GET)를 뺀 모든 API는 `Authorization: Bearer <토큰>` 헤더가 필요합니다. `/api/admin/**`와 상품 등록·수정·숨김은 `ADMIN`만 호출할 수 있습니다. 토큰이 없거나 잘못됐으면 `401`, 권한이 부족하면 `403`입니다.
 
 ## 로드맵
 
@@ -313,7 +313,7 @@ JWT 서명 키는 `application.yml`에 개발용 기본값이 있고, 운영에�
 
 - 재고 차감에 락이 없어 동시 주문에서 초과 판매가 가능합니다. → 4일차에 재현하고 해결했습니다.
 - 주문 목록 조회는 N+1 이슈가 있습니다. → 6일차에 `@BatchSize`로 해결했습니다.
-- `X-Member-Id` 헤더는 임시 방식입니다. 6일차에 JWT로 교체합니다.
+- `X-Member-Id` 헤더는 임시 방식입니다. (6일차에 JWT로 교체해 해결)
 
 **해결한 문제**
 
@@ -330,7 +330,7 @@ JWT 서명 키는 `application.yml`에 개발용 기본값이 있고, 운영에�
 - 같은 문제를 두 가지 방식으로 해결하고 비교했습니다: ① 비관적 락(`SELECT ... FOR UPDATE`), ② 조건부 UPDATE. 재고는 단순 카운터라 ②로 확정하고, 쓰지 않게 된 락 조회와 `Stock.decrease/increase`는 제거했습니다.
 - 주문 취소 API(`POST /api/orders/{orderNumber}/cancel`)를 구현했습니다. 상태를 `CANCELED`로 바꾸고 주문 수량만큼 재고를 되돌리며, 둘은 한 트랜잭션입니다. 배송 중이거나 이미 취소된 주문은 `409`, 남의 주문은 `404`입니다.
 - 같은 주문을 동시에 취소해도 재고가 한 번만 복원되는지, 상품 순서가 반대인 주문을 동시에 취소해도 데드락이 없는지 테스트로 검증했습니다.
-- 테스트: `StockConcurrencyTest`(동시 주문 2개), `OrderCancelConcurrencyTest`(동시 취소 2개), `OrderServiceCancelTest`(단위 6개), 기존 `OrderServiceTest`는 조건부 UPDATE에 맞춰 수정했습니다.
+- 테스트: `StockConcurrencyTest`(동시 주문 2개), `OrderCancelConcurrencyTest`(동시 취소 2개), `OrderServiceCancelTest`(단위, 이 시점에는 6개였고 5일차에 환불 케이스가 더해져 현재 9개), 기존 `OrderServiceTest`는 조건부 UPDATE에 맞춰 수정했습니다.
 
 **초과 판매 재현과 해결 결과** (재고 10개, 요청 50개 기준 측정)
 
@@ -430,7 +430,7 @@ JWT 서명 키는 `application.yml`에 개발용 기본값이 있고, 운영에�
 
 - Spring Security와 Nimbus(`spring-boot-starter-oauth2-resource-server`)로 JWT 인증을 구현했습니다. 로그인(`POST /api/auth/login`)이 HS256으로 서명한 액세스 토큰(1시간)을 발급하고, 이후 요청은 서명과 만료 시간을 검증합니다.
 - `X-Member-Id` 헤더를 없애고, 서명 검증이 끝난 토큰의 회원 ID(`sub`)를 `@LoginMember`로 컨트롤러에 주입합니다. 클라이언트가 헤더를 조작해 다른 회원 행세를 할 수 없습니다.
-- 접근 규칙: 가입·로그인·상품 조회는 공개, `/api/admin/**`와 상품 등록·수정·숨김은 `ADMIN`, 나머지는 로그인한 회원. 정의하지 않은 새 API는 기본적으로 인증이 필요합니다. 401과 403도 다른 API와 같은 `ApiResponse` 형식으로 응답합니다.
+- 접근 규칙: 가입·로그인·헬스 체크·상품 조회는 공개, `/api/admin/**`와 상품 등록·수정·숨김은 `ADMIN`, 나머지는 로그인한 회원. 정의하지 않은 새 API는 기본적으로 인증이 필요합니다. 401과 403도 다른 API와 같은 `ApiResponse` 형식으로 응답합니다.
 - 테스트: `JwtTokenServiceTest`, `AuthServiceTest`(단위), `AuthAccessIntegrationTest`(보안 필터 체인 + Testcontainers).
 
 **인증 설계 결정**
