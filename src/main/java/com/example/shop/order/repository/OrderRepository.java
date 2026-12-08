@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
@@ -37,4 +39,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     // 목록 조회: 항목은 가져오지 않고, 응답을 만들 때 @BatchSize로 한꺼번에 읽는다 (N+1 해결)
     Page<Order> findByMemberId(Long memberId, Pageable pageable);
+
+    // 자동 취소용: 결제 기한(threshold)이 지난 미결제 주문의 번호를 오래된 순으로 조회한다. 잠금은 걸지 않는다.
+    // 실제 취소할 때 주문 행을 잠그고 상태를 다시 확인하므로, 여기서 읽은 뒤 상태가 바뀌어도 안전하다
+    @Query("select o.orderNumber from Order o "
+            + "where o.status = com.example.shop.order.domain.OrderStatus.PENDING "
+            + "and o.orderedAt < :threshold order by o.orderedAt asc")
+    List<String> findExpiredPendingOrderNumbers(@Param("threshold") LocalDateTime threshold,
+                                                Pageable pageable);
 }
