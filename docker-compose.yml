@@ -3,8 +3,9 @@ services:
     image: mysql:8.0
     container_name: shop-mysql
     restart: unless-stopped
+    # 외부에서 DB에 직접 붙지 못하도록 로컬(127.0.0.1)에서만 연다
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE}
@@ -21,6 +22,26 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  app:
+    build: .
+    container_name: shop-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      # application-local.yml은 저장소에 없으므로 DB 설정을 환경 변수로 넘긴다
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      # 개발용 기본 비밀키가 실수로 배포되지 않도록 반드시 값을 요구한다
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?APP_JWT_SECRET 값이 필요합니다 (32바이트 이상)}
+      TZ: Asia/Seoul
 
 volumes:
   mysql-data:
