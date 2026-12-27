@@ -30,7 +30,21 @@
 | 테스트 | JUnit 5, Mockito, Testcontainers(MySQL) | 단위 테스트는 Mockito로, 동시성은 실제 MySQL 컨테이너에서 검증 |
 | 인증 | Spring Security, JWT(Nimbus, HS256) | 세션 없는 토큰 방식. 서명·만료 검증은 검증된 라이브러리에 맡김 |
 | CI | GitHub Actions | push와 PR마다 Testcontainers(MySQL)를 포함한 전체 테스트 실행 |
-| 예정 | AWS EC2 배포, 일 매출 집계 배치 | [로드맵](#로드맵) 참고 |
+| 예정 | 일 매출 집계 배치, SQL 튜닝 | [로드맵](#로드맵) 참고 |
+
+## 아키텍처
+
+```mermaid
+flowchart LR
+    Client["클라이언트<br/>(HTTP, Bearer JWT)"] --> App
+    subgraph Server["서버 (Docker Compose, AWS EC2)"]
+        App["shop-app<br/>Spring Boot REST API<br/>JWT 인증, 주문 만료 스케줄러"] -->|JDBC| DB[("shop-mysql<br/>MySQL 8.0")]
+    end
+    Flyway["Flyway 마이그레이션"] -.->|앱 시작 시 적용| DB
+    CI["GitHub Actions CI"] -.->|push, PR마다 테스트 실행<br/>Testcontainers MySQL| Repo["GitHub 저장소"]
+```
+
+앱은 하나의 Spring Boot 프로세스이고, DB는 같은 호스트의 별도 컨테이너입니다. 스키마는 앱이 시작할 때 Flyway가 적용합니다. 점검과 운영 절차는 [서버 운영 가이드](docs/operations-guide.md)에 있습니다.
 
 ## 주문 상태 전이
 
