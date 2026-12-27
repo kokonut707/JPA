@@ -4,7 +4,7 @@
 
 **Java 21 / Spring Boot**로 만드는 이커머스 주문 백엔드입니다. 실제 이커머스 플랫폼을 개발하며 겪었던 문제인 **재고 동시성, 주문 상태 관리, 결제 멱등성, 쿼리 성능**을 중심으로 설계했습니다.
 
-> 진행 상태: 주문·결제·배송·인증·미결제 주문 자동 취소, CI, Docker 실행 환경까지 구현 완료. 일 매출 집계 배치, SQL 튜닝, AWS 배포는 예정입니다. [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
+> 진행 상태: 주문·결제·배송·인증·미결제 주문 자동 취소, CI, Docker 실행 환경, AWS EC2 배포까지 완료. 일 매출 집계 배치와 SQL 튜닝은 예정입니다. [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
 
 ## 프로젝트 목표
 
@@ -17,7 +17,7 @@
 | 인증·권한 | JWT 로그인, 역할(`USER`/`ADMIN`) 기반 접근 제어 |
 | 배치 | 미결제 주문 자동 취소(적용), 일 매출 집계(예정) |
 | SQL 튜닝 (예정) | 주문 10만 건 이상에서 `EXPLAIN` 전후 비교 |
-| 운영 | Dockerfile·Docker Compose(적용), GitHub Actions CI(적용), AWS EC2 배포(예정) |
+| 운영 | Dockerfile·Docker Compose(적용), GitHub Actions CI(적용), AWS EC2 배포(적용) |
 
 ## 기술 스택
 
@@ -232,6 +232,7 @@ JWT 서명 키는 `application.yml`에 개발용 기본값이 있고, 운영에�
 참고 사항:
 
 - 3306 포트를 이미 사용 중이면 `docker-compose.yml`의 호스트 포트를 바꾸고(예: `3307:3306`) `application-local.yml`의 JDBC URL도 맞추세요.
+- Windows PowerShell에서는 위 curl 예시의 따옴표가 깨져 `Invalid input`이 나올 수 있습니다. Git Bash에서 실행하거나 PowerShell의 `Invoke-RestMethod`를 사용하세요.
 - JDBC URL의 `allowPublicKeyRetrieval=true`, `useSSL=false`는 **로컬 개발 전용** 설정입니다.
 - 애플리케이션은 `root`가 아니라 전용 DB 계정으로 접속합니다.
 - 테스트(`./gradlew test`)는 Testcontainers가 임시 MySQL을 띄우므로 Docker가 실행 중이어야 하고, 위의 로컬 DB와는 별개입니다.
@@ -278,7 +279,7 @@ JWT 서명 키는 `application.yml`에 개발용 기본값이 있고, 운영에�
 - [ ] 최종 문서화, 화면 캡처, 트러블슈팅 정리
 - [ ] (예정) 일 매출 집계 배치와 측정 결과를 포함한 SQL 튜닝
 - [x] Dockerfile, Docker Compose로 앱과 DB 실행
-- [ ] (예정) AWS EC2 배포
+- [x] AWS EC2 배포 (Docker Compose, 수동 배포)
 
 ## 개발 일지
 
@@ -513,6 +514,34 @@ UPDATE member SET role = 'ADMIN' WHERE email = 'admin@example.com';
 - 이미지를 레지스트리에 올리거나 자동 배포하는 단계는 아직 없습니다.
 
 **다음 작업:** AWS EC2 배포(#40)
+
+### 9일차: AWS EC2 배포
+
+**완료한 일**
+
+- 서울 리전에 Ubuntu 24.04 LTS EC2(t3.micro, 메모리 1GB)를 만들고 키 페어(SSH 키 인증)로 접속했습니다.
+- 보안 그룹은 SSH(22)와 앱 포트(8080)를 내 IP에서만 허용했고, MySQL 포트(3306)는 열지 않았습니다. DB 컨테이너는 `127.0.0.1`에만 바인딩됩니다.
+- 메모리가 작아 Gradle 빌드가 중단되는 것을 막기 위해 2GB 스왑을 추가하고, Docker와 Docker Compose를 설치했습니다.
+- 저장소를 clone한 뒤 서버에서 DB 비밀번호와 `APP_JWT_SECRET`을 새로 생성해 `.env`(권한 600)에 넣고 `docker compose up -d --build`로 실행했습니다. 로컬 개발용 값은 서버에 쓰지 않았습니다.
+
+**검증 결과**
+
+| 확인 항목 | 결과 |
+|---|---|
+| 컨테이너 상태 | `shop-mysql` healthy, `shop-app` Up |
+| 빈 DB에서의 Flyway | 마이그레이션 2건을 처음부터 적용 (`Successfully applied 2 migrations`) |
+| 로컬 PC에서 EC2 공개 IP로 `GET /api/health` | `{"success":true,"data":"UP"}` |
+| EC2에서 회원가입 → 로그인 → 토큰으로 `GET /api/cart` | 가입·로그인 성공, 빈 장바구니 응답 |
+| 토큰 없이 `GET /api/cart` | `Authentication is required`로 거부 |
+
+**알려진 한계 (의도)**
+
+- HTTP만 사용합니다(TLS 없음). 앱 포트는 개발자 IP에서만 접근할 수 있고, IP가 바뀌면 보안 그룹 규칙을 고쳐야 합니다.
+- 앱과 DB가 같은 서버의 컨테이너로 돌아갑니다. 별도 DB 서버(RDS)나 백업은 아직 없습니다.
+- 배포는 서버에서 `git pull`과 `docker compose up -d --build`를 직접 실행하는 수동 방식입니다. 이미지 레지스트리와 자동 배포(CD)는 없습니다.
+- 인스턴스를 중지했다가 다시 켜면 퍼블릭 IP가 바뀝니다(고정 IP 미사용).
+
+**다음 작업:** 서버 운영 기록 정리(접속, 점검, 로그 확인 절차), 화면 캡처, 문서 정리
 
 ## 향후 과제
 
