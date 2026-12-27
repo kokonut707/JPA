@@ -4,7 +4,7 @@
 
 **Java 21 / Spring Boot**로 만드는 이커머스 주문 백엔드입니다. 실제 이커머스 플랫폼을 개발하며 겪었던 문제인 **재고 동시성, 주문 상태 관리, 결제 멱등성, 쿼리 성능**을 중심으로 설계했습니다.
 
-> 진행 상태: 주문·결제·배송·인증·미결제 주문 자동 취소와 CI까지 구현 완료. 일 매출 집계 배치, SQL 튜닝, AWS 배포는 예정입니다. [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
+> 진행 상태: 주문·결제·배송·인증·미결제 주문 자동 취소, CI, Docker 실행 환경까지 구현 완료. 일 매출 집계 배치, SQL 튜닝, AWS 배포는 예정입니다. [로드맵](#로드맵)과 [개발 일지](#개발-일지)를 참고하세요.
 
 ## 프로젝트 목표
 
@@ -17,7 +17,7 @@
 | 인증·권한 | JWT 로그인, 역할(`USER`/`ADMIN`) 기반 접근 제어 |
 | 배치 | 미결제 주문 자동 취소(적용), 일 매출 집계(예정) |
 | SQL 튜닝 (예정) | 주문 10만 건 이상에서 `EXPLAIN` 전후 비교 |
-| 운영 | Docker Compose, GitHub Actions CI(적용), AWS EC2 배포(예정) |
+| 운영 | Dockerfile·Docker Compose(적용), GitHub Actions CI(적용), AWS EC2 배포(예정) |
 
 ## 기술 스택
 
@@ -26,7 +26,7 @@
 | 언어 / 프레임워크 | Java 21, Spring Boot 4.x, Gradle | 기업용 백엔드에서 널리 쓰이는 스택 |
 | 영속성 | Spring Data JPA, MySQL 8 | 주문·재고·결제 같은 관계형 데이터에 적합 |
 | 스키마 관리 | Flyway | 스키마와 인덱스 변경을 SQL 파일로 버전 관리하고 PR에서 리뷰 가능 |
-| 로컬 환경 | Docker Compose | 명령어 한 번으로 DB 실행 |
+| 실행 환경 | Docker, Docker Compose | 명령어 한 번으로 앱과 DB 실행 |
 | 테스트 | JUnit 5, Mockito, Testcontainers(MySQL) | 단위 테스트는 Mockito로, 동시성은 실제 MySQL 컨테이너에서 검증 |
 | 인증 | Spring Security, JWT(Nimbus, HS256) | 세션 없는 토큰 방식. 서명·만료 검증은 검증된 라이브러리에 맡김 |
 | CI | GitHub Actions | push와 PR마다 Testcontainers(MySQL)를 포함한 전체 테스트 실행 |
@@ -200,6 +200,20 @@ docker compose ps        # STATUS가 "healthy"가 될 때까지 대기
 
 헬스 체크: `GET http://localhost:8080/api/health`
 
+**Docker로 앱까지 한 번에 실행**
+
+```bash
+# .env에 APP_JWT_SECRET(32바이트 이상)이 들어 있어야 합니다 (.env.example 참고)
+docker compose up -d --build
+docker compose logs -f app   # "Started ...Application"이 보일 때까지 대기
+curl http://localhost:8080/api/health
+```
+
+- 앱 이미지는 멀티스테이지 `Dockerfile`로 빌드합니다(빌드는 JDK 21, 실행은 JRE 21, 전용 사용자로 실행). 테스트는 이미지 빌드에서 건너뛰고 CI에서 실행합니다.
+- `application-local.yml`은 저장소에 없으므로 컨테이너의 DB 접속 정보는 환경 변수로 넘깁니다.
+- `APP_JWT_SECRET`이 없으면 compose가 시작되지 않습니다. 개발용 기본 키가 그대로 배포되는 것을 막기 위해서입니다.
+- DB 포트는 `127.0.0.1`에만 열어 외부에서 직접 접속할 수 없습니다. `.dockerignore`로 `.env`와 `application-local.yml`이 이미지에 들어가지 않게 했습니다.
+
 인증 흐름 예시 (가입 → 로그인 → 토큰으로 호출):
 
 ```bash
@@ -263,7 +277,8 @@ JWT 서명 키는 `application.yml`에 개발용 기본값이 있고, 운영에�
 - [x] 미결제 주문 자동 취소 (스케줄러)
 - [ ] 최종 문서화, 화면 캡처, 트러블슈팅 정리
 - [ ] (예정) 일 매출 집계 배치와 측정 결과를 포함한 SQL 튜닝
-- [ ] (예정) Dockerfile, AWS EC2 배포
+- [x] Dockerfile, Docker Compose로 앱과 DB 실행
+- [ ] (예정) AWS EC2 배포
 
 ## 개발 일지
 
@@ -476,7 +491,28 @@ UPDATE member SET role = 'ADMIN' WHERE email = 'admin@example.com';
 - 어떤 주문이 계속 실패하면 대기열 앞에 남아 실행마다 다시 시도됩니다(경고 로그를 남김). 한 번에 100건을 처리하므로 다른 주문은 막히지 않습니다.
 - Spring Batch가 아니라 `@Scheduled`를 썼습니다. 실행 이력 관리나 재시작이 필요한 대량 작업(일 매출 집계 등)이 생기면 Spring Batch를 검토합니다.
 
-**다음 작업:** 문서 정리, 화면 캡처. 일 매출 집계 배치, SQL 튜닝, Docker·AWS EC2 배포는 일정상 뒤로 미뤘습니다.
+**다음 작업:** 문서 정리, 화면 캡처. 일 매출 집계 배치, SQL 튜닝, AWS EC2 배포는 일정상 뒤로 미뤘습니다.
+
+### 8일차: Docker로 앱 실행
+
+**완료한 일**
+
+- 멀티스테이지 `Dockerfile`을 추가했습니다. 빌드 단계(JDK 21)에서 `bootJar`를 만들고, 실행 단계(JRE 21)에는 jar만 복사해 root가 아닌 사용자로 실행합니다.
+- `docker-compose.yml`에 `app` 서비스를 추가했습니다. MySQL이 healthy가 된 뒤에 앱이 시작되고, DB 접속 정보와 `APP_JWT_SECRET`은 `.env`의 값을 환경 변수로 받습니다.
+- 비밀값이 이미지에 들어가지 않도록 `.dockerignore`를 추가했고, MySQL 포트는 `127.0.0.1`에만 열도록 바꿨습니다.
+
+**검증 결과**
+
+- `docker compose up -d --build` 후 `GET /api/health`가 `{"success":true,"data":"UP"}`를 반환하는 것을 확인했습니다.
+- 앱 로그에서 Flyway가 마이그레이션 2건을 검증하고, 기존 DB의 스키마(버전 2)가 최신 상태임을 확인했습니다. 앱은 컨테이너 안에서 `mysql` 서비스 이름으로 DB에 접속합니다.
+
+**알려진 한계 (의도)**
+
+- 이미지 빌드에서는 테스트를 건너뜁니다. 테스트는 GitHub Actions CI에서 실행합니다.
+- 앱 컨테이너에는 healthcheck를 두지 않았습니다. JRE 이미지에 `curl`이 없어 별도 도구가 필요하기 때문입니다.
+- 이미지를 레지스트리에 올리거나 자동 배포하는 단계는 아직 없습니다.
+
+**다음 작업:** AWS EC2 배포(#40)
 
 ## 향후 과제
 

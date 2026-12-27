@@ -1,0 +1,11 @@
+.env
+src/main/resources/application-local.yml
+
+# 빌드 산출물과 개발 도구 파일
+.git
+.gradle
+.idea
+build
+*.iml
+학습노트
+README.md
